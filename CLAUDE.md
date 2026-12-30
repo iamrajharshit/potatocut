@@ -8,5 +8,5 @@ A local video editor for low-end PCs. To edit a video for the user, follow `.cla
 - Times in timeline.json are always seconds in the original video.
 - Tests: `uv pip install -e ".[dev]"`, then `python -m pytest`
 - Keep it usable with 8 GB RAM: run one heavy job at a time.
-- Do not use GSAP or Remotion, and do not copy code, text or designs from paid editors. See `docs/plan.md` for why.
+- Do not use GSAP or Remotion, and do not copy code, text or designs from paid editors.
 - Every feature must work with Hindi, English and Hinglish.

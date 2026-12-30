@@ -6,11 +6,10 @@ import shutil
 from pathlib import Path
 
 from .media import PotatoError, probe, run, tool
-from . import graphics
+from . import captions, graphics
 from .plan import check, on_output, output_duration
 
 HYPERFRAMES = "hyperframes@0.10.82"
-ASSETS = Path(__file__).parent / "assets"
 
 
 def output_size(t: dict, draft: bool) -> tuple[int, int]:
@@ -65,12 +64,6 @@ CSS = """
 *{box-sizing:border-box}html,body{margin:0;background:#000}
 #stage{position:relative;width:%(w)dpx;height:%(h)dpx;overflow:hidden;font-family:"PotatoCut",sans-serif}
 video{position:absolute;inset:0;width:100%%;height:100%%}
-.cap{position:absolute;left:6%%;right:6%%;bottom:%(bottom)d%%;text-align:center;color:#fff;font-size:%(font)dpx;line-height:1.3;text-shadow:0 .05em .2em #000c,0 0 .06em #000}
-.cap span{display:inline-block;margin:0 .13em}
-.pop span{animation:pop .22s cubic-bezier(.2,1.5,.4,1) var(--d) both}
-.highlight span{animation:hot var(--l) steps(1,end) var(--d)}
-@keyframes pop{from{opacity:0;transform:translateY(.35em) scale(.75)}}
-@keyframes hot{0%%{color:#f3c766}100%%{color:#fff}}
 """
 
 
@@ -95,7 +88,7 @@ def captions_html(t: dict, duration: float) -> list[str]:
             d = max(0, times[k] - a)
             length = max(0.08, (times[k + 1] if k + 1 < len(words) else b) - times[k])
             spans += f'<span style="--d:{d:.3f}s;--l:{length:.3f}s">{html.escape(word)}</span>'
-        out.append(f'<div id="c{c["id"]}" class="clip cap {t["style"]}" data-start="{a:.3f}" data-duration="{b - a:.3f}" data-track-index="1">{spans}</div>')
+        out.append(f'<div id="c{c["id"]}" class="clip cap {t["style"]}" data-start="{a:.3f}" data-duration="{b - a:.3f}" data-track-index="1"><div>{spans}</div></div>')
     return out
 
 
@@ -125,8 +118,8 @@ def render(t: dict, folder: Path, out: Path, draft=False, low_memory=False) -> d
         return {"output": str(out), "duration": duration, "captions": 0, "graphics": 0, "warnings": warnings}
     w, h = size
     for f in ("Poppins-ExtraBold.ttf", "Poppins-Medium.ttf", "Poppins-OFL.txt"):
-        shutil.copyfile(ASSETS / f, comp / "fonts" / f)
-    css = CSS % {"w": w, "h": h, "font": round(min(w * 0.088, h * 0.075)), "bottom": 24 if h > w else 9} + graphics.css(w, h)
+        shutil.copyfile(captions.ASSETS / f, comp / "fonts" / f)
+    css = CSS % {"w": w, "h": h} + captions.css(t, w, h, comp / "fonts") + graphics.css(w, h)
     (comp / "index.html").write_text(
         f'<!doctype html><html lang="{html.escape(str(t["language"]))}"><head><meta charset="utf-8"><title>PotatoCut</title><style>{css}</style></head><body>\n'
         f'<div id="stage" data-composition-id="potatocut" data-start="0" data-duration="{total:.3f}" data-width="{w}" data-height="{h}" data-fps="{fps}" data-no-timeline>\n'

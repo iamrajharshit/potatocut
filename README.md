@@ -12,6 +12,7 @@ Made for **Hindi, English and Hinglish** creators first.
 
 - Cuts long pauses and repeated takes, and filler words such as "um" when the speech model gives exact word times
 - Adds captions in Hindi, English and Hinglish, in three styles
+- Lets you change the caption font, size, colours, outline, background, position and number of words. Eight Hindi and English fonts are included, or use your own
 - Adds graphics: title, name tag, numbered points, counting number, label, progress bar and end card
 - Keeps the original shape or crops to a 1080x1920 reel
 - Writes a plain edit plan (`timeline.json`) that you or Claude can change before rendering
@@ -27,6 +28,8 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 
 Then open Claude Code in this folder and say: *"Edit my video D:\clips\raw.mp4 into a reel with Hinglish captions."* This needs your own Claude subscription.
 
+To change the look, just say it: *"Make the captions bigger, yellow highlight, black outline, three words at a time."*
+
 Or run it yourself without Claude:
 
 ```powershell
@@ -37,14 +40,20 @@ The first run downloads the speech model, about 1.6 GB (about 0.5 GB for English
 
 Your videos never leave your PC. When Claude helps with an edit, it reads the transcript and the small review picture.
 
+Change the captions afterwards, without losing your edits:
+
+```powershell
+.venv\Scripts\potatocut fonts
+.venv\Scripts\potatocut style projects\raw --font baloo --size 125 --style highlight --highlight "#ffd60a" --outline 5 --words 3
+```
+
 ## What is here
 
 - [`potatocut`](potatocut): the editor
 - [`.claude/skills/potatocut`](.claude/skills/potatocut/SKILL.md): instructions Claude Code follows
 - [`templates/starter`](templates/starter): seven sample scenes and five transitions for HyperFrames, with render steps
 - [`brand`](brand): logo, colours and font
-- [`docs/plan.md`](docs/plan.md): analysis, setup and build plan
 
 ## Licence
 
-[Apache 2.0](LICENSE)
+[Apache 2.0](LICENSE). The bundled fonts use the SIL Open Font License; each licence is in [`potatocut/assets`](potatocut/assets).

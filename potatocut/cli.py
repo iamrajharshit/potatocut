@@ -6,7 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, captions
 from .media import PotatoError, extract_audio, probe
 
 
@@ -28,6 +28,43 @@ def project(video: Path, work: Path) -> Path:
     return work / name
 
 
+def apply_look(t: dict, a) -> dict:
+    """Copy the caption options given on the command line into the plan."""
+    look = captions.settings(t)
+    for key in captions.DEFAULTS:
+        value = getattr(a, key, None)
+        if value is not None:
+            look[key] = value
+    if look["font"] not in captions.FONTS:
+        look["font"] = str(Path(look["font"]).resolve())
+    t["caption_style"] = look
+    if a.style:
+        t["style"] = a.style
+    return t
+
+
+def restyle(a) -> None:
+    from .plan import check, regroup
+
+    path = a.project / "timeline.json"
+    t = load(path)
+    if a.words and captions.LIMITS["words"][0] <= a.words <= captions.LIMITS["words"][1]:
+        regroup(t, a.words)
+    apply_look(t, a)
+    bad = check(t)
+    if bad:
+        raise PotatoError("Nothing was changed.\n- " + "\n- ".join(bad))
+    save(path, t)
+    print("Caption look: " + ", ".join(f"{k} {v}" for k, v in t["caption_style"].items()) + f", style {t['style']}")
+    print(f"To see it: potatocut render \"{a.project}\" --draft")
+
+
+def list_fonts() -> None:
+    for name, (_, _, _, note) in captions.FONTS.items():
+        print(f"{name:8} {note}")
+    print("Or give the path of any .ttf, .otf, .woff or .woff2 file. For Hindi, it must include Devanagari letters.")
+
+
 def default_model(lang: str) -> str:
     # In our test the small model misspelled most Hindi lines; turbo got most of them right.
     return "small" if lang == "en" else "large-v3-turbo"
@@ -36,6 +73,10 @@ def default_model(lang: str) -> str:
 def make_plan(a) -> Path:
     from .plan import build, output_duration
     from .transcribe import transcribe
+
+    problems = captions.check(apply_look({}, a))  # before the slow part
+    if problems:
+        raise PotatoError("\n".join(problems))
 
     video = a.video.resolve()
     folder = project(video, a.work)
@@ -51,8 +92,9 @@ def make_plan(a) -> Path:
         print("Listening to the speech. The first run downloads the model.", flush=True)
         transcript = transcribe(wav, a.lang, a.model or default_model(a.lang))
     save(folder / "transcript.json", transcript)
-    t = build(info, transcript, str(video), a.max_gap)
-    t["format"], t["style"] = a.format, a.style
+    t = build(info, transcript, str(video), a.max_gap, a.words or captions.DEFAULTS["words"])
+    apply_look(t, a)
+    t["format"] = a.format
     save(target, t)
     cut = [s for s in t["segments"] if not s["keep"]]
     print(f"{info['duration']:.1f} s in, about {output_duration(t):.1f} s kept, {len(t['captions'])} captions.")
@@ -108,13 +150,25 @@ def main(argv=None) -> None:
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    look = argparse.ArgumentParser(add_help=False)
+    g = look.add_argument_group("caption look")
+    g.add_argument("--style", choices=["pop", "highlight", "clean", "none"], help="how words appear")
+    g.add_argument("--font", help="a name from: potatocut fonts, or the path of a font file")
+    g.add_argument("--size", type=float, help="percent of the normal size, 40 to 250")
+    g.add_argument("--color", help='text colour, such as "#ffffff"')
+    g.add_argument("--highlight", help="colour of the word being spoken, for the highlight style")
+    g.add_argument("--outline", type=float, help="outline thickness, 0 to 12")
+    g.add_argument("--outline-color")
+    g.add_argument("--background", help='box colour behind the text, or "none"')
+    g.add_argument("--position", choices=captions.POSITIONS)
+    g.add_argument("--uppercase", action=argparse.BooleanOptionalAction, default=None, help="capital letters (English and Hinglish)")
+    g.add_argument("--words", type=int, help="most words on screen at once, 1 to 8")
     planning = argparse.ArgumentParser(add_help=False)
     planning.add_argument("video", type=Path)
     planning.add_argument("--lang", choices=["auto", "hi", "en", "hinglish"], default="auto")
     planning.add_argument("--model", help='"small" (default for English), "large-v3-turbo" (default for the rest), "hinglish" for Roman letters, or a model folder')
     planning.add_argument("--max-gap", type=float, default=0.5, help="pauses longer than this many seconds are cut")
     planning.add_argument("--format", choices=["original", "reel"], default="original", help="reel crops to 1080x1920")
-    planning.add_argument("--style", choices=["pop", "highlight", "clean", "none"], default="pop")
     planning.add_argument("--force", action="store_true", help="replace an existing plan")
     rendering = argparse.ArgumentParser(add_help=False)
     rendering.add_argument("--draft", action="store_true", help="smaller and faster, for checking")
@@ -124,16 +178,23 @@ def main(argv=None) -> None:
     where.add_argument("--work", type=Path, default=Path("projects"), help="where project folders go")
 
     sub.add_parser("doctor", help="check that everything is installed")
-    sub.add_parser("plan", parents=[planning, where], help="listen to the video and write an edit plan")
+    sub.add_parser("plan", parents=[planning, look, where], help="listen to the video and write an edit plan")
     r = sub.add_parser("render", parents=[rendering], help="make the video from a project folder")
     r.add_argument("project", type=Path)
     c = sub.add_parser("check", help="look for mistakes in an edit plan")
     c.add_argument("project", type=Path)
-    sub.add_parser("edit", parents=[planning, rendering, where], help="plan and render in one go")
+    st = sub.add_parser("style", parents=[look], help="change how the captions look, keeping your edits")
+    st.add_argument("project", type=Path)
+    sub.add_parser("fonts", help="list the built-in caption fonts")
+    sub.add_parser("edit", parents=[planning, look, rendering, where], help="plan and render in one go")
     a = p.parse_args(argv)
     try:
         if a.cmd == "doctor":
             doctor(a)
+        elif a.cmd == "fonts":
+            list_fonts()
+        elif a.cmd == "style":
+            restyle(a)
         elif a.cmd == "plan":
             make_plan(a)
         elif a.cmd == "render":

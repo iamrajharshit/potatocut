@@ -30,7 +30,7 @@ All times are seconds in the original video. Change only these:
 - `format`: `original` or `reel` (1080x1920, cropped to the middle).
 - `graphics`: on-screen graphics, see below.
 - `progress_bar`: `true` shows a thin bar at the top.
-- `style`: `pop`, `highlight`, `clean` or `none`.
+- `style` and `caption_style`: how captions look, see below.
 
 ## Choosing what to keep
 
@@ -46,6 +46,31 @@ All times are seconds in the original video. Change only these:
 - **English:** fix names and punctuation.
 - Fix only what was misheard. Do not reword the speaker. When unsure about a name or number, ask.
 - Keep each caption to about 28 characters.
+
+## Caption look
+
+When the user asks to change how captions look, use this command. It keeps every other edit:
+
+`potatocut style projects/<name> --font baloo --size 120 --color "#ffffff" --outline 4 --words 3`
+
+| Option | Values |
+| --- | --- |
+| `--style` | `pop` (words appear one by one, or the whole box when there is a background), `highlight` (the spoken word changes colour), `clean`, `none` |
+| `--font` | a name from `potatocut fonts`, or the path of the user's own font file |
+| `--size` | percent of normal, 40 to 250 |
+| `--color`, `--highlight`, `--outline-color` | colours such as `#ffcc00` |
+| `--outline` | thickness, 0 to 12 |
+| `--background` | box colour such as `#fff6e3`, or `none` |
+| `--position` | `bottom`, `middle`, `top` |
+| `--uppercase`, `--no-uppercase` | capital letters |
+| `--words` | most words on screen at once, 1 to 8 |
+
+- The same options work with `plan` and `edit`. The look applies to the whole video.
+- `--highlight` only shows with the `highlight` style.
+- `--words` splits the captions again. Corrected text is kept.
+- `top` captions share space with graphics, so use it only when there are none.
+- For Hindi, the user's own font must include Devanagari letters. Check `review.jpg`.
+- After changing the look, render a draft and check that nothing runs off the screen or covers the face.
 
 ## Graphics
 

@@ -5,9 +5,11 @@ All times in the timeline are seconds in the ORIGINAL video, so any part can be 
 import re
 from difflib import SequenceMatcher
 
+from . import captions as look
+
 PAD_BEFORE, PAD_AFTER = 0.10, 0.18
 FILLERS = {"um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "hmmm"}
-MAX_WORDS, MAX_CHARS, MAX_SECONDS = 4, 28, 2.4
+MAX_CHARS, MAX_SECONDS = 28, 2.4
 
 
 def norm(word: str) -> str:
@@ -23,7 +25,7 @@ def is_retake(first: list[str], second: list[str]) -> bool:
     return SequenceMatcher(None, " ".join(a), " ".join(b[: len(a)])).ratio() >= 0.85
 
 
-def build(info: dict, transcript: dict, source: str, max_gap=0.5) -> dict:
+def build(info: dict, transcript: dict, source: str, max_gap=0.5, max_words=look.DEFAULTS["words"]) -> dict:
     regions = transcript["regions"]
     segments, captions = [], []
     if not regions:
@@ -57,10 +59,10 @@ def build(info: dict, transcript: dict, source: str, max_gap=0.5) -> dict:
         segments.append({"id": len(segments) + 1, "start": round(max(0, a), 3), "end": round(min(info["duration"], b), 3),
                          "keep": s["keep"], "reason": s["reason"], "text": " ".join(w["text"] for w in s["words"])})
         if s["words"]:
-            captions += _captions(s["words"], len(captions))
+            captions += _captions(s["words"], len(captions), max_words)
     return {
         "version": 1, "source": source, "language": transcript["language"],
-        "video": info, "format": "original", "style": "pop",
+        "video": info, "format": "original", "style": "pop", "caption_style": {**look.DEFAULTS, "words": max_words},
         "segments": segments, "captions": captions, "graphics": [], "progress_bar": False,
     }
 
@@ -79,14 +81,14 @@ def _split_fillers(r: dict) -> list[tuple]:
     return pieces or [(r["start"], r["end"], r["words"])]
 
 
-def _captions(words: list[dict], n: int) -> list[dict]:
+def _captions(words: list[dict], n: int, max_words: int) -> list[dict]:
     """Short groups of similar size, so no word is left alone on screen."""
     out, sentence = [], []
 
     def flush():
         i, left = 0, len(sentence)
         while left:
-            size = -(-left // -(-left // MAX_WORDS))  # share the rest out evenly
+            size = -(-left // -(-left // max_words))  # share the rest out evenly
             while size > 1 and (
                 len(" ".join(w["text"] for w in sentence[i:i + size])) > MAX_CHARS
                 or sentence[i + size - 1]["end"] - sentence[i]["start"] > MAX_SECONDS
@@ -104,6 +106,30 @@ def _captions(words: list[dict], n: int) -> list[dict]:
             flush()
     flush()
     return out
+
+
+def regroup(t: dict, max_words: int) -> None:
+    """Change the number of words per caption without losing corrected text."""
+    groups, last = [], None
+    for c in t["captions"]:
+        words = c["text"].split()
+        times = c.get("times", [])
+        if len(times) != len(words):
+            times = [c["start"] + (c["end"] - c["start"]) * k / max(1, len(words)) for k in range(len(words))]
+        ends = [*times[1:], c["end"]]
+        new = [{"start": a, "end": max(b, a + 0.01), "text": w} for a, b, w in zip(times, ends, words)]
+        # Captions with no pause between them belong together, as long as both sit in the same segment.
+        seg = next((s["id"] for s in t["segments"] if s["start"] <= (c["start"] + c["end"]) / 2 <= s["end"]), None)
+        if last is not None and seg == last[0] and c["start"] - last[1] < 0.3:
+            groups[-1] += new
+        else:
+            groups.append(new)
+        last = (seg, c["end"])
+    out = []
+    for g in groups:
+        out += _captions(g, len(out), max_words)
+    t["captions"] = out
+    t["caption_style"] = {**look.settings(t), "words": max_words}
 
 
 def looks_wrong(texts: list[str]) -> bool:
@@ -150,6 +176,7 @@ def check(t: dict) -> list[str]:
             bad.append(f"Caption {c['id']}: end must be after start.")
     for i, g in enumerate(t.get("graphics", []), 1):
         bad += check_graphic(g, i)
+    bad += look.check(t)
     if t.get("format") not in ("original", "reel"):
         bad.append('format must be "original" or "reel".')
     if t.get("style") not in ("pop", "highlight", "clean", "none"):
