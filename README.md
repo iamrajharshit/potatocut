@@ -1,4 +1,4 @@
-<p align="center"><img src="brand/logo.svg" width="160" alt="PotatoCut logo"></p>
+<p align="center"><img src="brand/banner.png" width="800" alt="PotatoCut: the free AI video editor that runs even on your potato PC"></p>
 
 # PotatoCut
 
