@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="PotatoCut">
+  <defs>
+    <path id="p" d="M256 66C352 58 440 128 446 232C452 336 398 440 286 448C172 456 70 396 64 282C58 172 146 76 256 66Z"/>
+    <clipPath id="l"><path d="M0 0H322L182 512H0Z"/></clipPath>
+    <clipPath id="r"><path d="M322 0H512V512H182Z"/></clipPath>
+  </defs>
+  <g clip-path="url(#l)" transform="translate(-14 16)"><use href="#p" fill="#E3A93B"/><circle cx="142" cy="226" r="13" fill="#3B2417"/><circle cx="176" cy="342" r="10" fill="#3B2417"/><circle cx="214" cy="140" r="9" fill="#3B2417"/></g>
+  <g clip-path="url(#r)" transform="translate(16 -14)"><use href="#p" fill="#F3C766"/><path d="M296 208L378 258L296 308Z" fill="#E5402B" stroke="#E5402B" stroke-width="14" stroke-linejoin="round"/></g>
+</svg>
