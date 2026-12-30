@@ -70,6 +70,22 @@ def _faster_whisper(audio, regions, language, model):
     return name, info.language, assign(words, regions)
 
 
+_ears: dict = {}
+
+
+def listen(audio, language: str, model: str) -> list[dict]:
+    """Words with times for a short piece of speech. The model stays loaded, because a story has many lines."""
+    if model not in _ears:
+        from faster_whisper import WhisperModel
+
+        try:
+            _ears[model] = WhisperModel(model, device="cpu", compute_type="int8", cpu_threads=max(1, (os.cpu_count() or 2) - 1))
+        except Exception as e:
+            raise PotatoError(f"The speech recognizer could not be loaded: {e}\nIt is downloaded once, so check your internet connection.") from e
+    segments, _ = _ears[model].transcribe(audio, language=language, word_timestamps=True, beam_size=2, condition_on_previous_text=False)
+    return [{"start": w.start, "end": w.end, "text": w.word.strip()} for s in segments for w in (s.words or []) if w.word.strip()]
+
+
 def _sherpa(audio, regions, language, folder):
     """Optional backend: a folder with a Whisper model exported for sherpa-onnx. No word times, so they are estimated."""
     import sherpa_onnx

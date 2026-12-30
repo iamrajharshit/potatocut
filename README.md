@@ -15,7 +15,7 @@ Made for **Hindi, English and Hinglish** creators first.
 - Lets you change the caption font, size, colours, outline, background, position and number of words. Eight Hindi and English fonts are included, or use your own
 - Adds graphics: title, name tag, numbered points, counting number, label, progress bar and end card
 - Adds transitions between parts and sound effects. Three transitions, four sounds and a tanpura loop are included
-- Makes story videos from only a topic: script with its source, voice, moving pictures, characters, captions and music. See [`docs/story.md`](docs/story.md)
+- Makes story videos from only a topic: script with its source, a storyteller voice that takes directions, characters that walk, talk and act, a camera that follows the story, captions and music. See [`docs/story.md`](docs/story.md)
 - Loads template packs: folders of extra captions, titles, lists, quizzes, charts, end screens, transitions, sounds, places and characters
 - Keeps the original shape or crops to a 1080x1920 reel
 - Writes a plain edit plan (`timeline.json`) that you or Claude can change before rendering

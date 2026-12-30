@@ -73,7 +73,8 @@ def list_packs() -> None:
             for t in p.templates.values():
                 if ("end screen" if t.data.get("end") else t.type) == kind:
                     n = t.data.get("items")
-                    print(f"  {kind:10} {t.ref:24} {t.data.get('about', t.name)}" + (f" [{n['min']} to {n['max']} items]" if n else "") + (f" [poses: {', '.join(t.data['poses'])}]" if kind == "figure" else ""))
+                    print(f"  {kind:10} {t.ref:24} {t.data.get('about', t.name)}" + (f" [{n['min']} to {n['max']} items]" if n else "") + (f" [can: {', '.join(t.actions())}]" if kind == "figure" else "")
+                          + (f" [feet: {t.ground(False)[0]} to {t.ground(False)[1]}%, wide {t.ground(True)[0]} to {t.ground(True)[1]}%]" if kind == "scene" and t.ground(False) else ""))
         for k, v in p.sounds.items():
             print(f"  {'music' if v.get('kind') == 'music' else 'sound':10} {p.id + '/' + k:24} {v.get('name', '')}")
     for n in notes:
@@ -161,11 +162,12 @@ def do_render(folder: Path, a) -> None:
 
 
 def do_story(a) -> None:
-    from . import story, voice
+    from . import story, storyteller, voice
 
     if a.action == "voices":
-        for k in voice.VOICES:
-            print(k)
+        about = {f"{lang}-{who}": f": {what}" for who, (what, _) in storyteller.OWN_VOICES.items() for lang in ("hindi", "english")}
+        for k in voice.names():
+            print(k + about.get(k, ""))
         print("Your own recording sounds better than any of these. See docs/story.md.")
         return
     if not a.target:

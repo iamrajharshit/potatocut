@@ -95,6 +95,26 @@ def trim(sound: np.ndarray, rate: int) -> np.ndarray:
     return sound[max(0, loud[0] - pad):loud[-1] + pad * 2]
 
 
+def replace(text: str, sayings: dict) -> str:
+    """The text as it should be pronounced."""
+    for word, sound in sayings.items():
+        text = re.sub(rf"(?<![\w\u0900-\u097F]){re.escape(word)}(?![\w\u0900-\u097F])", lambda m: sound, text)
+    return text
+
+
+def names() -> dict:
+    """Every computer voice: the storytellers, which take directions, and the small quick ones."""
+    from . import storyteller
+
+    return {**storyteller.VOICES, **VOICES}
+
+
+def reader(name: str, speed: float, sayings: dict, deeper: float = 0):
+    from . import storyteller
+
+    return storyteller.Storyteller(name, speed, sayings, deeper) if name in storyteller.VOICES else Computer(name, speed, sayings)
+
+
 def spread(words: list[str], start: float, end: float) -> list[float]:
     """Start time of each word, giving longer words more time."""
     total = sum(len(w) + 1 for w in words) or 1
@@ -112,15 +132,13 @@ class Computer:
         self.voice, self.lang = VOICES[name]
         self.speed, self.sayings, self.engine = speed, sayings, None
 
-    def key(self, text: str) -> str:
+    def key(self, text: str, tone: str = "") -> str:
         return hashlib.sha1(repr((self.voice, self.speed, phrases(self._spoken(text)), 1)).encode()).hexdigest()[:16]
 
     def _spoken(self, text: str) -> str:
-        for word, sound in self.sayings.items():
-            text = re.sub(rf"(?<![\w\u0900-\u097F]){re.escape(word)}(?![\w\u0900-\u097F])", lambda m: sound, text)
-        return text
+        return replace(text, self.sayings)
 
-    def read(self, text: str) -> tuple[np.ndarray, list[float]]:
+    def read(self, text: str, tone: str = "") -> tuple[np.ndarray, list[float]]:
         """Sound, and the start time of every word as written."""
         if not self.engine:
             try:

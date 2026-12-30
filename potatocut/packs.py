@@ -12,6 +12,7 @@ import unicodedata
 import zipfile
 from pathlib import Path
 
+from . import motion, rig
 from .media import PotatoError
 
 BUILT_IN = Path(__file__).parent / "packs"
@@ -111,11 +112,19 @@ class Template:
                 bad.append("box must be the width and height in pixels, such as [400, 560]")
             if not (isinstance(poses, list) and poses and all(isinstance(x, str) and ID.fullmatch(x) for x in poses)):
                 bad.append('poses must be a list of names, such as ["stand", "pray"]')
+            if d.get("rig") is not None:
+                bad += motion.rig_problems(d["rig"])
             if not (isinstance(colors, dict) and all(ID.fullmatch(k) and re.fullmatch(r"#[0-9a-fA-F]{6}", str(v)) for k, v in colors.items())):
                 bad.append('colors must look like {"cloth": "#c0392b"}')
-        ground = d.get("ground")
-        if ground is not None and not (self.type == "scene" and isinstance(ground, list) and len(ground) == 2 and all(_number(n, 0, 100) for n in ground)):
-            bad.append("ground is for a scene, and must be two percentages from the top, such as [58, 66]")
+        if d.get("face") is not None and not (self.type == "figure" and _number(d["face"], 0, 100)):
+            bad.append("face is for a figure: how high the face is, in percent of its box")
+        world = d.get("world")
+        if world is not None and not (self.type == "scene" and isinstance(world, list) and len(world) == 2 and all(_number(n, 500, 8000) for n in world)):
+            bad.append("world is for a scene, and must be the width and height of the whole place in pixels, such as [1920, 1920]")
+        for k in ("ground", "ground_wide"):
+            g = d.get(k)
+            if g is not None and not (self.type == "scene" and isinstance(g, list) and len(g) == 2 and all(_number(n, 0, 100) for n in g) and g[0] <= g[1]):
+                bad.append(f"{k} is for a scene, and must be two percentages from the top, such as [58, 66]")
         if not isinstance(d.get("frame", False), bool) or (d.get("frame") and self.type != "layer"):
             bad.append("frame must be true or false, and only a layer can be a frame")
         limits = d.get("max_chars", {})
@@ -152,6 +161,14 @@ class Template:
         except ValueError as e:
             bad.append(f"style.css: {e}")
         return [f"{self.ref}: {x}." for x in bad]
+
+    def actions(self) -> list[str]:
+        """What a figure can do: its poses, and the actions of its rig."""
+        return list(dict.fromkeys([*self.data.get("poses", []), *(rig.can(self.data["rig"]) if self.data.get("rig") else [])]))
+
+    def ground(self, wide: bool) -> list | None:
+        """Highest and lowest place for feet in a scene, in percent from the top."""
+        return self.data.get("ground_wide" if wide else "ground") or self.data.get("ground")
 
     @property
     def css_class(self) -> str:

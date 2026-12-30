@@ -52,9 +52,13 @@ A font is used in CSS as `"<pack-id> <name>"`, for example `font-family: "my-pac
 | `seconds`, `cut` | transition | total length, and the moment inside it when the screen is fully covered |
 
 | `ground` | scene | optional: highest and lowest place for feet, in percent from the top, such as `[58, 66]` |
+| `ground_wide` | scene | optional: the same for wide videos, when it differs |
 | `frame` | layer | `true` for a border. A scene can have only one |
 | `box` | figure | its width and height in pixels, such as `[400, 560]`, with the feet at the bottom centre |
 | `poses` | figure | names such as `["stand", "pray"]`. The first is used when none is asked for |
+| `face` | figure | how high the face is, in percent of `box`. The camera looks there in close shots. 60 when left out |
+| `rig` | figure | joints and poses for smooth movement, see "Rigs" |
+| `world` | scene | width and height of the whole drawing in pixels, such as `[1920, 1920]`, when it is wider than a reel. The camera may then pan past the edges |
 | `colors` | figure | colours the user may change: `{"cloth": "#c0392b"}` gives `--cloth` in CSS |
 
 `fit` gives the biggest size in pixels, the space in pixels, and how wide letters are in em. Letters missing from `widths` use `default`; Hindi vowel signs missing from it count as 0. The result is `{{text_size}}`, a number of pixels.
@@ -139,3 +143,17 @@ potatocut packs check my-pack      find mistakes
 potatocut packs add my-pack.zip    install a folder or zip into packs/
 potatocut packs                    list everything installed
 ```
+
+## Depth and rigs
+
+**Depth:** in a `scene`, put the drawing in groups with the classes `far`, `mid` and `near`. When the camera moves, `far` moves less and `near` moves more. Draw them about 15% past every edge.
+
+**Rigs:** a figure with a `rig` moves its limbs smoothly in place of swapping poses. Give each moving part of the drawing its joint name as a class (`fa` front arm, `fl` its forearm, `ba`, `bl` the back arm, `ft`, `fk`, `bt`, `bk` thighs and shins, `hd` head, `ln` upper body, `rt` the whole figure, `up` its place, `jw` jaw, `hr` hair) and set `transform-origin` at the joint. Then:
+
+```json
+"rig": {"kind": "person",
+  "poses": {"stand": {"fa": 10, "hd": 0, "up": [0, 0]}, "lift": {"fa": -160, "hd": -8, "up": [0, 0]}},
+  "loops": {"walk": {"seconds": 1, "joints": {"ft": [0, 25, 1, 0, "s"], "bt": [0, 25, 1, 0.5, "s"]}}}}
+```
+
+Poses are angles in degrees, and `up` is in pixels. A loop is `[middle, swing, times per step, delay, "s" for a swing or "p" for one side only]`. Steps follow the distance walked, so feet do not slide. A rig may hold only short names and numbers. `potatocut/rig.py` explains the rest.

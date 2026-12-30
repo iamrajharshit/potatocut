@@ -1,6 +1,6 @@
 [project]
 name = "potatocut"
-version = "0.6.0"
+version = "0.7.0"
 description = "Free, open-source AI video editor that runs even on your potato PC"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

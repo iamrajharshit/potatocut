@@ -144,22 +144,26 @@ def quieter(voice: Path, n: int, out: Path, low=0.35) -> np.ndarray:
 def mix(cues: list[tuple], total: float, out: Path, lib: packs.Library, beds: list[tuple] = (), voice: Path | None = None, hush: list[tuple] = ()) -> bool:
     """Write sound effects, music and ambience as one raw stereo track. False when there is nothing to hear.
 
-    beds: (pack sound or file, start, end, volume, is music). hush: (start, end) where music and ambience stop."""
+    beds: (pack sound or file, start, end, volume, is music), and for music also the second of the song to begin at,
+    and whether other music follows, so it stops quickly in place of fading out. hush: (start, end) where music and ambience stop."""
     cues = [c for c in cues if c[2] > 0 and 0 <= c[0] < total]
     beds = [b for b in beds if b[3] > 0 and b[2] > b[1]]
     if not cues and not beds:
         return False
     track = np.zeros((round(total * RATE), 2), dtype=np.float32)
-    for ref, a, b, volume, music in beds:
+    for ref, a, b, volume, music, *more in beds:
+        skip, followed = more or (0, False)
         ours = not Path(ref).is_file()
         i, n = round(a * RATE), min(round((b - a) * RATE), len(track) - round(a * RATE))
-        x = _repeat(_sound(lib.sound(ref) if ours else Path(ref), out, b - a), n, ours and lib.loops(ref))
+        ahead = round(skip * RATE)
+        x = _repeat(_sound(lib.sound(ref) if ours else Path(ref), out, b - a + skip), n + ahead, ours and lib.loops(ref))
         if music:  # songs come at very different volumes, so bring them all to one level first
             x = x * (0.16 / max(1e-4, float(np.sqrt(np.mean(x ** 2)))))
+            x = x[ahead:]
             if voice:
-                x[:] *= quieter(voice, len(track), out)[i:i + len(x)]
+                x = x * quieter(voice, len(track), out)[i:i + len(x)]
         x = x * volume
-        for k, edge in ((min(len(x) // 2, RATE // 2), 1), (min(len(x) // 2, RATE * 2 if music else RATE // 2), -1)):
+        for k, edge in ((min(len(x) // 2, RATE // 20 if music and a > 0 else RATE // 2), 1), (min(len(x) // 2, RATE * 2 if music and not followed else RATE // 3 if followed else RATE // 2), -1)):
             x[::edge][:k] *= np.linspace(0, 1, k, dtype=np.float32)[:, None]
         track[i:i + len(x)] += x
     for a, b in hush:  # a planned silence before an important line

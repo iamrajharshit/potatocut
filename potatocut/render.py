@@ -134,10 +134,13 @@ def render(t: dict, folder: Path, out: Path, draft=False, low_memory=False) -> d
             warnings.append(f"Sound {i} ({s['sound']}) is in a part that was cut, so it is not played.")
     loud = t.get("sound_volume", 0.5)
     track = comp / "effects.f32"
-    under, shown, ambience = scenes.build(t, comp, size, fps, lib) if story else ([], [], [])
+    under, shown, ambience, motion = scenes.build(t, comp, size, fps, lib) if story else ([], [], [], "")
     beds = [(ref, a, b, v * loud, False) for ref, a, b, v in ambience]
     if t.get("music"):
-        beds.append((t["music"]["file"], 0, total, t["music"].get("volume", 0.35), True))
+        m = t["music"]
+        parts = [{"file": m["file"], "start": 0}, *m.get("changes", [])]  # a story can change its music on the way
+        for part, after in zip(parts, [*(p["start"] for p in parts[1:]), None]):
+            beds.append((part["file"], part["start"], total if after is None else after + 0.35, m.get("volume", 0.35), True, part.get("from", 0), after is not None))
     voice = base if t["video"]["has_audio"] else None
     has_effects = effects.mix([(at, ref, v * loud) for at, ref, v in cues], total, track, lib, beds, voice, (t.get("music") or {}).get("hush", []))
     picture = base
@@ -146,18 +149,18 @@ def render(t: dict, folder: Path, out: Path, draft=False, low_memory=False) -> d
         used = shown + ([template] if template else [])
         used += [lib.template(g["template"], "title") for g in t.get("graphics", []) if g.get("template")]
         used += [lib.template(x["template"], "transition") for x in t.get("transitions", [])]
-        draw(t, comp, picture, under + caps + extras + moves, used, duration, total, size, fps, draft, low_memory)
+        draw(t, comp, picture, under + caps + extras + moves, used, duration, total, size, fps, draft, low_memory, motion)
     join(picture, voice, track if has_effects else None, total, bool(card), out)
     return {"output": str(out), "duration": duration, "captions": len(caps), "graphics": len(extras), "transitions": len(moves),
             "sounds": len(cues) if has_effects else 0, "warnings": warnings}
 
 
-def draw(t: dict, comp: Path, out: Path, clips: list[str], used: list, duration: float, total: float, size, fps: int, draft: bool, low_memory: bool) -> None:
+def draw(t: dict, comp: Path, out: Path, clips: list[str], used: list, duration: float, total: float, size, fps: int, draft: bool, low_memory: bool, motion: str = "") -> None:
     w, h = size
     for f in ("Poppins-ExtraBold.ttf", "Poppins-Medium.ttf", "Poppins-OFL.txt"):
         shutil.copyfile(captions.ASSETS / f, comp / "fonts" / f)
     css = CSS % {"w": w, "h": h} + captions.css(t, w, h, comp / "fonts") + graphics.css(w, h)
-    css += scenes.CSS if "scenes" in t else ""
+    css += scenes.CSS + motion if "scenes" in t else ""
     if used:
         css += effects.css(t, size, used, comp / "fonts")
     (comp / "index.html").write_text(
