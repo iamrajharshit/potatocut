@@ -29,6 +29,7 @@ All times are seconds in the original video. Change only these:
 - `captions[].text`: what appears on screen. Leave `start`, `end` and `times` alone.
 - `format`: `original` or `reel` (1080x1920, cropped to the middle).
 - `graphics`: on-screen graphics, see below.
+- `transitions`, `sounds`, `sound_volume`, `caption_sounds`: see Transitions and sounds.
 - `progress_bar`: `true` shows a thin bar at the top.
 - `style` and `caption_style`: how captions look, see below.
 
@@ -72,6 +73,29 @@ When the user asks to change how captions look, use this command. It keeps every
 - For Hindi, the user's own font must include Devanagari letters. Check `review.jpg`.
 - After changing the look, render a draft and check that nothing runs off the screen or covers the face.
 
+- To stress a word, put stars around it in the caption text: `yeh *galti* mat karna`. One word per caption at most.
+
+## Packs, transitions and sounds
+
+`potatocut packs` lists every caption style, title, transition and sound installed. Use only names from that list. If the user has a pack as a zip or folder: `potatocut packs add FILE`.
+
+```json
+"style": "my-pack/neon",
+"graphics": [{"type": "title", "template": "my-pack/board", "start": 0.9, "end": 4.0, "text": "Slow laptop?", "sub": "3 aasan steps"}],
+"transitions": [{"after": 3, "template": "basic/panels"}],
+"sounds": [{"sound": "basic/ding", "at": 12.4, "volume": 0.8}],
+"sound_volume": 0.5,
+"caption_sounds": "all"
+```
+
+- **Caption style from a pack:** put its name in `style`, or use `--style`. `size`, `position`, `words` and `uppercase` still work. The pack decides the font and colours.
+- **Title from a pack:** add `template` to a `title`. End one title before the next begins.
+- **Transition:** `after` is the id of the kept segment before it. The clips do not move; the transition covers the join. Use one where the topic changes, about one every 10 seconds at most, and not on every silence that was cut.
+- **Sound:** `at` is seconds in the original video. Titles, transitions and pack captions already bring their own sounds, so add extra ones only for a point worth marking.
+- `sound_volume` changes all effects together, 0 to 2. The voice must stay easy to hear.
+- `caption_sounds`: `all`, `star` (only starred words) or `none`. Use `star` or `none` for videos longer than about a minute, because a sound on every word gets tiring.
+- You cannot hear the result. Ask the user to listen to the draft.
+
 ## Graphics
 
 Add these to `graphics`. `start` and `end` are seconds in the original video, inside a part that is kept.
@@ -93,4 +117,4 @@ Add these to `graphics`. `start` and `end` are seconds in the original video, in
 
 ## What it cannot do yet
 
-Reordering clips, zooms, transitions, music, sound effects, colour, background removal and the visual editor are planned, not built. Say so if asked.
+Reordering clips, zooms, music, colour, background removal and the visual editor are planned, not built. Say so if asked.

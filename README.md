@@ -14,11 +14,13 @@ Made for **Hindi, English and Hinglish** creators first.
 - Adds captions in Hindi, English and Hinglish, in three styles
 - Lets you change the caption font, size, colours, outline, background, position and number of words. Eight Hindi and English fonts are included, or use your own
 - Adds graphics: title, name tag, numbered points, counting number, label, progress bar and end card
+- Adds transitions between parts and sound effects. Three transitions and four sounds are included
+- Loads template packs: folders of extra captions, titles, transitions and sounds
 - Keeps the original shape or crops to a 1080x1920 reel
 - Writes a plain edit plan (`timeline.json`) that you or Claude can change before rendering
 - Has a low-memory mode for 8 GB PCs
 
-**Next:** zooms, transitions, music, sound effects, colour and a visual editor.
+**Next:** zooms, music, colour and a visual editor.
 
 ## Try it on Windows
 
@@ -46,6 +48,15 @@ Change the captions afterwards, without losing your edits:
 .venv\Scripts\potatocut fonts
 .venv\Scripts\potatocut style projects\raw --font baloo --size 125 --style highlight --highlight "#ffd60a" --outline 5 --words 3
 ```
+
+## Template packs
+
+```powershell
+.venv\Scripts\potatocut packs
+.venv\Scripts\potatocut packs add D:\Downloads\some-pack.zip
+```
+
+Then ask Claude Code to use something from the list. Anyone can make a pack with HTML and CSS: see [`docs/packs.md`](docs/packs.md). Packs cannot run scripts or go online.
 
 ## What is here
 

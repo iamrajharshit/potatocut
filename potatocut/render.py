@@ -6,7 +6,8 @@ import shutil
 from pathlib import Path
 
 from .media import PotatoError, probe, run, tool
-from . import captions, graphics
+from . import captions, effects, graphics
+from .packs import Library
 from .plan import check, on_output, output_duration
 
 HYPERFRAMES = "hyperframes@0.10.82"
@@ -67,33 +68,37 @@ video{position:absolute;inset:0;width:100%%;height:100%%}
 """
 
 
-def captions_html(t: dict, duration: float) -> list[str]:
+def captions_html(t: dict, duration: float, size: tuple[int, int], template=None) -> tuple[list[str], list[tuple]]:
     placed = []
     for c in t["captions"]:
         spot = on_output(t, c["start"], c["end"])
         if spot and c["text"].strip():
             placed.append((c, *spot))
-    out = []
+    out, cues, look = [], [], captions.settings(t)
     for i, (c, a, b, shift) in enumerate(placed):
         limit = placed[i + 1][1] if i + 1 < len(placed) else duration
         b = min(max(b + 0.25, a + 0.5), limit, duration)  # linger a little, never into the next caption
         if b - a < 0.05:
             continue
-        words = c["text"].split()
+        words = captions.marked(c["text"])
         times = [x + shift for x in c.get("times", [])]
         if len(times) != len(words):  # the text was edited, so share the time out evenly
             times = [a + (min(c["end"] + shift, b) - a) * k / len(words) for k in range(len(words))]
-        spans = ""
-        for k, word in enumerate(words):
-            d = max(0, times[k] - a)
-            length = max(0.08, (times[k + 1] if k + 1 < len(words) else b) - times[k])
-            spans += f'<span style="--d:{d:.3f}s;--l:{length:.3f}s">{html.escape(word)}</span>'
+        timed = [(word, star, max(0, times[k] - a), max(0.08, (times[k + 1] if k + 1 < len(words) else b) - times[k]))
+                 for k, (word, star) in enumerate(words)]
+        if template:
+            clip, sounds = effects.caption(template, f"c{c['id']}", timed, a, b - a, look, size, t.get("caption_sounds", "all"))
+            out.append(clip)
+            cues += sounds
+            continue
+        spans = "".join(f'<span{" class=star" if star else ""} style="--d:{d:.3f}s;--l:{length:.3f}s">{html.escape(word)}</span>' for word, star, d, length in timed)
         out.append(f'<div id="c{c["id"]}" class="clip cap {t["style"]}" data-start="{a:.3f}" data-duration="{b - a:.3f}" data-track-index="1"><div>{spans}</div></div>')
-    return out
+    return out, cues
 
 
 def render(t: dict, folder: Path, out: Path, draft=False, low_memory=False) -> dict:
-    problems = check(t)
+    lib = Library()
+    problems = check(t, lib)
     if problems:
         raise PotatoError("timeline.json has problems:\n- " + "\n- ".join(problems))
     source = Path(t["source"])
@@ -108,34 +113,72 @@ def render(t: dict, folder: Path, out: Path, draft=False, low_memory=False) -> d
     base = comp / "cut.mp4"
     cut(t, source, base, size, fps)
     duration = min(output_duration(t), probe(base)["duration"])
-    caps = [] if t["style"] == "none" else captions_html(t, duration)
+    template = lib.template(t["style"], "caption") if "/" in t["style"] else None
+    caps, cues = ([], []) if t["style"] == "none" else captions_html(t, duration, size, template)
     out.parent.mkdir(parents=True, exist_ok=True)
     card = graphics.end_card(t)
     total = duration + (graphics.END_CARD_SECONDS if card else 0)
-    extras, warnings = graphics.build(t, duration, total)
-    if not caps and not extras:
-        shutil.copyfile(base, out)
-        return {"output": str(out), "duration": duration, "captions": 0, "graphics": 0, "warnings": warnings}
+    extras, warnings, more = graphics.build(t, duration, total, size, lib)
+    moves, notes, sweeps = effects.transitions(t, duration, total, size, lib)
+    cues, warnings = cues + more + sweeps, warnings + notes
+    for i, s in enumerate(t.get("sounds", []), 1):
+        spot = on_output(t, s["at"], s["at"])
+        if spot:
+            cues.append((spot[0], s["sound"], s.get("volume", 1)))
+        else:
+            warnings.append(f"Sound {i} ({s['sound']}) is in a part that was cut, so it is not played.")
+    loud = t.get("sound_volume", 0.5)
+    track = comp / "effects.f32"
+    has_effects = effects.mix([(at, ref, v * loud) for at, ref, v in cues], total, track, lib)
+    picture = base
+    if caps or extras or moves:
+        picture = comp / "silent.mp4"
+        used = [template] if template else []
+        used += [lib.template(g["template"], "title") for g in t.get("graphics", []) if g.get("template")]
+        used += [lib.template(x["template"], "transition") for x in t.get("transitions", [])]
+        draw(t, comp, picture, caps + extras + moves, used, duration, total, size, fps, draft, low_memory)
+    join(picture, base if t["video"]["has_audio"] else None, track if has_effects else None, total, bool(card), out)
+    return {"output": str(out), "duration": duration, "captions": len(caps), "graphics": len(extras), "transitions": len(moves),
+            "sounds": len(cues) if has_effects else 0, "warnings": warnings}
+
+
+def draw(t: dict, comp: Path, out: Path, clips: list[str], used: list, duration: float, total: float, size, fps: int, draft: bool, low_memory: bool) -> None:
     w, h = size
     for f in ("Poppins-ExtraBold.ttf", "Poppins-Medium.ttf", "Poppins-OFL.txt"):
         shutil.copyfile(captions.ASSETS / f, comp / "fonts" / f)
     css = CSS % {"w": w, "h": h} + captions.css(t, w, h, comp / "fonts") + graphics.css(w, h)
+    if used:
+        css += effects.css(t, size, used, comp / "fonts")
     (comp / "index.html").write_text(
         f'<!doctype html><html lang="{html.escape(str(t["language"]))}"><head><meta charset="utf-8"><title>PotatoCut</title><style>{css}</style></head><body>\n'
         f'<div id="stage" data-composition-id="potatocut" data-start="0" data-duration="{total:.3f}" data-width="{w}" data-height="{h}" data-fps="{fps}" data-no-timeline>\n'
         f'<video id="v" class="clip" data-start="0" data-duration="{duration:.3f}" data-track-index="0" src="cut.mp4" muted playsinline></video>\n'
-        + "\n".join(caps + extras) + "\n</div></body></html>\n", encoding="utf-8")
-    silent = comp / "silent.mp4"
-    cmd = [tool("npx"), "-y", HYPERFRAMES, "render", comp, "-o", silent, "--quiet", "--quality", "draft" if draft else "looks"]
+        + "\n".join(clips) + "\n</div></body></html>\n", encoding="utf-8")
+    cmd = [tool("npx"), "-y", HYPERFRAMES, "render", comp, "-o", out, "--quiet", "--quality", "draft" if draft else "looks"]
     cmd += ["--low-memory-mode"] if low_memory else ["--workers", "2"]
     run(cmd, env={**os.environ, "HYPERFRAMES_NO_TELEMETRY": "1"})
-    if not silent.is_file():
+    if not out.is_file():
         raise PotatoError("HyperFrames finished without making a video. Run: npx hyperframes doctor")
-    # apad fills the end card with silence; -shortest stops it at the last frame
-    sound = ["-af", f"apad=whole_dur={total:.3f}", "-c:a", "aac", "-b:a", "192k"] if card else ["-c:a", "copy"]
-    audio = ["-map", "1:a", *sound] if t["video"]["has_audio"] else []
-    run([tool("ffmpeg"), "-v", "error", "-y", "-i", silent, "-i", base, "-map", "0:v", *audio, "-c:v", "copy", "-movflags", "+faststart", out])
-    return {"output": str(out), "duration": duration, "captions": len(caps), "graphics": len(extras), "warnings": warnings}
+
+
+def join(picture: Path, voice: Path | None, track: Path | None, total: float, card: bool, out: Path) -> None:
+    """Put picture, voice and sound effects together."""
+    cmd = [tool("ffmpeg"), "-v", "error", "-y", "-i", picture]
+    if voice:
+        cmd += ["-i", voice]
+    if track:
+        cmd += ["-f", "f32le", "-ar", effects.RATE, "-ac", 2, "-i", track]
+    cmd += ["-map", "0:v", "-c:v", "copy"]
+    encode = ["-c:a", "aac", "-b:a", "192k"]
+    pad = f"apad=whole_dur={total:.3f}"  # fills the end card with silence
+    limit = "alimiter=limit=0.84:level=disabled"  # keeps loud moments from crackling
+    if voice and track:
+        cmd += ["-filter_complex", f"[1:a]{pad}[v];[v][2:a]amix=inputs=2:normalize=0:duration=first,{limit}[a]", "-map", "[a]", *encode]
+    elif track:
+        cmd += ["-map", "1:a", "-af", limit, *encode]
+    elif voice:
+        cmd += ["-map", "1:a", *(["-af", pad, *encode] if card else ["-c:a", "copy"])]
+    run([*cmd, "-movflags", "+faststart", out])
 
 
 def contact_sheet(video: Path, out: Path, frames=12) -> None:

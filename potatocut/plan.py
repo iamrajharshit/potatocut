@@ -6,6 +6,8 @@ import re
 from difflib import SequenceMatcher
 
 from . import captions as look
+from .media import PotatoError
+from .packs import Library
 
 PAD_BEFORE, PAD_AFTER = 0.10, 0.18
 FILLERS = {"um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "hmmm"}
@@ -64,6 +66,7 @@ def build(info: dict, transcript: dict, source: str, max_gap=0.5, max_words=look
         "version": 1, "source": source, "language": transcript["language"],
         "video": info, "format": "original", "style": "pop", "caption_style": {**look.DEFAULTS, "words": max_words},
         "segments": segments, "captions": captions, "graphics": [], "progress_bar": False,
+        "transitions": [], "sounds": [], "sound_volume": 0.5, "caption_sounds": "all",
     }
 
 
@@ -112,7 +115,7 @@ def regroup(t: dict, max_words: int) -> None:
     """Change the number of words per caption without losing corrected text."""
     groups, last = [], None
     for c in t["captions"]:
-        words = c["text"].split()
+        words = [f"*{w}*" if star else w for w, star in look.marked(c["text"])]
         times = c.get("times", [])
         if len(times) != len(words):
             times = [c["start"] + (c["end"] - c["start"]) * k / max(1, len(words)) for k in range(len(words))]
@@ -157,7 +160,55 @@ def check_graphic(g: dict, i: int) -> list[str]:
     return bad
 
 
-def check(t: dict) -> list[str]:
+STYLES = ("pop", "highlight", "clean", "none")
+
+
+def _missing(find, *args) -> list[str]:
+    try:
+        find(*args)
+        return []
+    except PotatoError as e:
+        return [str(e)]
+
+
+def check_style(style, lib: Library) -> list[str]:
+    if style in STYLES:
+        return []
+    if "/" not in str(style):
+        return [f"style must be {', '.join(STYLES)}, or a caption from a pack, such as my-pack/neon."]
+    return [f"style: {e}" for e in _missing(lib.template, style, "caption")]
+
+
+def check_effects(t: dict, lib: Library) -> list[str]:
+    bad = check_style(t.get("style"), lib)
+    ids = {s["id"] for s in t["segments"]}
+    for i, g in enumerate(t.get("graphics", []), 1):
+        if "template" in g:
+            if g.get("type") != "title":
+                bad.append(f"Graphic {i}: only a title can use a template.")
+            bad += [f"Graphic {i}: {e}" for e in _missing(lib.template, g["template"], "title")]
+    for i, x in enumerate(t.get("transitions", []), 1):
+        if x.get("after") not in ids:
+            bad.append(f'Transition {i}: "after" must be the id of a segment.')
+        bad += [f"Transition {i}: {e}" for e in _missing(lib.template, x.get("template"), "transition")]
+    for i, x in enumerate(t.get("sounds", []), 1):
+        if not _number(x.get("at"), 0, t["video"]["duration"]):
+            bad.append(f'Sound {i}: "at" must be a time inside the original video, in seconds.')
+        if not _number(x.get("volume", 1), 0, 2):
+            bad.append(f"Sound {i}: volume must be a number from 0 to 2.")
+        bad += [f"Sound {i}: {e}" for e in _missing(lib.sound, x.get("sound"))]
+    if not _number(t.get("sound_volume", 0.5), 0, 2):
+        bad.append("sound_volume must be a number from 0 to 2.")
+    if t.get("caption_sounds", "all") not in ("all", "star", "none"):
+        bad.append('caption_sounds must be "all", "star" or "none".')
+    return bad
+
+
+def _number(x, low, high) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and low <= x <= high
+
+
+def check(t: dict, lib: Library | None = None) -> list[str]:
     """Problems that would break a render, in plain words."""
     bad, last = [], 0.0
     dur = t["video"]["duration"]
@@ -179,8 +230,7 @@ def check(t: dict) -> list[str]:
     bad += look.check(t)
     if t.get("format") not in ("original", "reel"):
         bad.append('format must be "original" or "reel".')
-    if t.get("style") not in ("pop", "highlight", "clean", "none"):
-        bad.append('style must be "pop", "highlight", "clean" or "none".')
+    bad += check_effects(t, lib or Library())
     return bad
 
 

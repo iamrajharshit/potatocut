@@ -1,0 +1,2 @@
+i { position: absolute; inset: 0; background: #fff; animation: flash-burst .5s linear both; }
+@keyframes flash-burst { 0% { opacity: 0; } 14%, 36% { opacity: 1; } 100% { opacity: 0; } }

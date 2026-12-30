@@ -1,0 +1,4 @@
+div { position: absolute; inset: 0; display: grid; grid-template-rows: repeat(8, 1fr); }
+i { background: #3b2417; margin-block: -1px; animation: blinds-shut .65s cubic-bezier(.6, 0, .4, 1) calc(var(--i) * .02s) both; }
+i:nth-child(odd) { background: #4d3020; }
+@keyframes blinds-shut { 0% { transform: scaleY(0); } 45%, 72% { transform: none; } 100% { transform: scaleY(0); } }

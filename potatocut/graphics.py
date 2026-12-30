@@ -4,6 +4,7 @@ Each graphic in timeline.json uses times in the original video, like captions do
 """
 import html
 
+from . import effects
 from .plan import on_output
 
 END_CARD_SECONDS = 2.5
@@ -88,9 +89,9 @@ def end_card(t: dict) -> dict | None:
     return next((g for g in t.get("graphics", []) if g["type"] == "end_card"), None)
 
 
-def build(t: dict, duration: float, total: float) -> tuple[list[str], list[str]]:
-    """HTML for every graphic, and warnings for any that fell in a part that was cut."""
-    out, warnings = [], []
+def build(t: dict, duration: float, total: float, size: tuple[int, int], lib) -> tuple[list[str], list[str], list[tuple]]:
+    """HTML for every graphic, warnings for any that cannot be shown, and the sounds they make."""
+    out, warnings, cues = [], [], []
     for i, g in enumerate(t.get("graphics", [])):
         track = 10 + i
         if g["type"] == "end_card":
@@ -106,7 +107,13 @@ def build(t: dict, duration: float, total: float) -> tuple[list[str], list[str]]
         if length < 0.8:
             warnings.append(f"Graphic {i + 1} ({g['type']}) would show for only {length:.1f} s, so it is skipped.")
             continue
+        if g.get("template"):
+            clip, notes, sounds = effects.title(lib.template(g["template"], "title"), g, f"g{i}", a, length, track, size)
+            out += clip
+            cues += sounds
+            warnings += [f"Graphic {i + 1} ({g['template']}) {n}" for n in notes]
+            continue
         out.append(f'<div id="g{i}" class="clip g {g["type"]}" style="--out:{length - 0.3:.3f}s" data-start="{a:.3f}" data-duration="{length:.3f}" data-track-index="{track}"><div class="out">{_body(g)}</div></div>')
     if t.get("progress_bar"):
         out.append(f'<div id="bar" class="clip bar" data-start="0" data-duration="{duration:.3f}" data-track-index="5"><i style="--l:{duration:.3f}s"></i></div>')
-    return out, warnings
+    return out, warnings, cues

@@ -1,0 +1,1 @@
+{"type": "transition", "name": "Blinds", "about": "Dark strips close and open", "seconds": 0.9, "cut": 0.45, "sounds": [{"sound": "whoosh", "at": 0.05, "volume": 0.7}]}

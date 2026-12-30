@@ -56,7 +56,7 @@ def test_captions_follow_the_cuts():
 def test_edited_caption_text_and_html_are_safe():
     t = plan(region(1, 3, "one two three"))
     t["captions"][0]["text"] = "<b>bas</b> bolo aur dekho"
-    out = "".join(captions_html(t, 2.0))
+    out = "".join(captions_html(t, 2.0, (1080, 1920))[0])
     assert out.count("<span") == 4 and "&lt;b&gt;" in out
 
 

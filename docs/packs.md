@@ -1,0 +1,113 @@
+# Template packs
+
+A pack is a folder of caption styles, titles, transitions and sounds. It holds only HTML, CSS, fonts and audio. Packs cannot run scripts or load anything from the internet, and PotatoCut refuses ones that try.
+
+```
+my-pack/
+  pack.json
+  templates/<template-id>/template.json
+  templates/<template-id>/template.html
+  templates/<template-id>/style.css
+  fonts/        font files and their licences
+  sounds/       .wav, .mp3, .ogg or .m4a
+  previews/     optional: <template-id>.mp4 or .jpg
+```
+
+Ids use small letters, numbers and dashes. In `timeline.json` everything is named `pack-id/template-id` or `pack-id/sound-id`.
+
+## pack.json
+
+```json
+{
+  "format": 1,
+  "id": "my-pack",
+  "name": "My Pack",
+  "version": "1.0.0",
+  "license": "Personal and commercial use in your own videos. Do not resell or share the files.",
+  "fonts": {"Teko": {"file": "fonts/Teko.ttf", "weight": "300 700"}},
+  "sounds": {"chime": {"file": "sounds/chime.wav", "name": "Chime"}}
+}
+```
+
+A font is used in CSS as `"<pack-id> <name>"`, for example `font-family: "my-pack Teko"`.
+
+## template.json
+
+```json
+{"type": "title", "name": "Board", "about": "A hanging sign", "exit": 0.25, "min_seconds": 1.5,
+ "max_chars": {"text": 16, "sub": 24}, "sounds": [{"sound": "chime", "at": 0.05, "volume": 0.8}]}
+```
+
+| Key | For | Meaning |
+| --- | --- | --- |
+| `type` | all | `caption`, `title` or `transition` |
+| `name`, `about` | all | shown by `potatocut packs` |
+| `sounds` | all | played with the template. `at` is seconds from its start |
+| `exit` | title | length of the leaving animation, in seconds |
+| `min_seconds` | title | shorter uses are skipped with a note |
+| `max_chars` | title | longer text gives a note, not an error |
+| `fit` | title | shrinks long text to one line, see below |
+| `seconds`, `cut` | transition | total length, and the moment inside it when the screen is fully covered |
+
+`fit` gives the biggest size in pixels, the space in pixels, and how wide letters are in em. Letters missing from `widths` use `default`; Hindi vowel signs missing from it count as 0. The result is `{{text_size}}`, a number of pixels.
+
+```json
+"fit": {"text": {"max": 178, "width": 860, "default": 0.5, "widths": {"i": 0.25, "म": 0.55}}}
+```
+
+For captions, each sound also needs `"on"`: `word` (every word except starred ones), `star` (starred words only) or `caption` (once per caption).
+
+## style.css
+
+PotatoCut puts every rule inside the template's own wrapper, so class names cannot clash with other templates. Two rules to follow:
+
+- `@keyframes` names must start with the template id: `@keyframes board-drop`.
+- Do not use `@font-face`, `@import` or `url()` with a file or web address. `data:` images are fine.
+
+Do not animate `::before` or `::after`: the renderer times them from the start of the video, not of the template. Animate real elements.
+
+Use CSS animations only, and put a start delay on them where needed. Everything must work from a still frame at any moment.
+
+## template.html
+
+Placeholders are filled with the user's text, already made safe:
+
+| Placeholder | For | Value |
+| --- | --- | --- |
+| `{{text}}`, `{{sub}}` | title | the user's text |
+| `{{#sub}}...{{/sub}}` | title | kept only when there is a `sub` |
+| `{{text_size}}`, `{{sub_size}}` | title | pixels, from `fit` |
+| `{{lang}}` or `{{script}}` | title, caption | `hi` when the text has Devanagari letters, otherwise `en` |
+| `{{sub_lang}}` | title | the same for `sub` |
+| `{{word}}` | caption | one word |
+| `{{n}}` | caption | 0 to 3, repeating across words |
+| `{{uid}}` | all | unique each time, for SVG ids: `id="hole-{{uid}}"` |
+
+**Caption:** the file is the inside of one word. PotatoCut adds the outside:
+
+```html
+<div class="line"><span class="word hi v0 star" data-w="बड़ी" style="--d:0.080s;--l:0.360s">...template.html...</span></div>
+```
+
+`v0` to `v3` repeat across words. `star` is on words the user marked like `*this*`. `--d` is when the word is spoken and `--l` how long until the next one.
+
+## Size and position
+
+Design in pixels on a canvas whose short side is 1080: 1080x1920 for a reel, 1920x1080 for a wide video. PotatoCut scales it to the real size. On wide videos the wrapper has the class `wide`, so a template can adjust: `&.wide .case { left: 480px }`.
+
+- **Titles and transitions** get the whole canvas. Use `inset: 0` and percentages for transitions, and test both shapes.
+- **Captions** get about 88% of the width and are as tall as their text. PotatoCut places them, so do not set a position. The user's caption size and position still work.
+
+These CSS variables are set on the wrapper:
+
+- `--len`: how long it is on screen. `--out`: when leaving should start (titles). Both in seconds.
+- `--w`, `--h`: canvas size in pixels.
+- `--text-len`, `--sub-len`: number of letters (titles).
+
+## Check and install
+
+```
+potatocut packs check my-pack      find mistakes
+potatocut packs add my-pack.zip    install a folder or zip into packs/
+potatocut packs                    list everything installed
+```

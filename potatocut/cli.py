@@ -6,7 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import __version__, captions
+from . import __version__, captions, packs
 from .media import PotatoError, extract_audio, probe
 
 
@@ -65,16 +65,47 @@ def list_fonts() -> None:
     print("Or give the path of any .ttf, .otf, .woff or .woff2 file. For Hindi, it must include Devanagari letters.")
 
 
+def list_packs() -> None:
+    found, notes = packs.installed()
+    for p in found.values():
+        print(f"{p.name} {p.data.get('version', '')} ({p.folder})")
+        for kind in packs.TYPES:
+            for t in p.templates.values():
+                if t.type == kind:
+                    print(f"  {kind:10} {t.ref:24} {t.data.get('about', t.name)}")
+        for k, v in p.sounds.items():
+            print(f"  {'sound':10} {p.id + '/' + k:24} {v.get('name', '')}")
+    for n in notes:
+        print(f"Note: {n}")
+    print("To install a pack: potatocut packs add FILE.zip")
+
+
+def manage_packs(a) -> None:
+    if not a.action:
+        return list_packs()
+    if not a.path or not a.path.exists():
+        raise PotatoError(f"Give the pack's folder or zip file. {a.path or ''} was not found.")
+    if a.action == "add":
+        p, replaced = packs.add(a.path)
+        print(f"{'Updated' if replaced else 'Installed'} {p.name} in {p.folder}. To see what is in it: potatocut packs")
+        return
+    p = packs.Pack(a.path)
+    bad = p.problems()
+    if bad:
+        raise PotatoError("- " + "\n- ".join(bad))
+    print(f"{p.name} is fine: {len(p.templates)} templates and {len(p.sounds)} sounds.")
+
+
 def default_model(lang: str) -> str:
     # In our test the small model misspelled most Hindi lines; turbo got most of them right.
     return "small" if lang == "en" else "large-v3-turbo"
 
 
 def make_plan(a) -> Path:
-    from .plan import build, output_duration
+    from .plan import build, check_style, output_duration
     from .transcribe import transcribe
 
-    problems = captions.check(apply_look({}, a))  # before the slow part
+    problems = captions.check(apply_look({}, a)) + check_style(a.style or "pop", packs.Library())  # before the slow part
     if problems:
         raise PotatoError("\n".join(problems))
 
@@ -119,7 +150,7 @@ def do_render(folder: Path, a) -> None:
     for w in r["warnings"]:
         print(f"Note: {w}")
     contact_sheet(out, folder / "review.jpg")
-    print(f"Done: {r['output']} ({r['duration']:.1f} s, {r['captions']} captions, {r['graphics']} graphics)\nReview sheet: {folder / 'review.jpg'}")
+    print(f"Done: {r['output']} ({r['duration']:.1f} s, {r['captions']} captions, {r['graphics']} graphics, {r['transitions']} transitions, {r['sounds']} sounds)\nReview sheet: {folder / 'review.jpg'}")
 
 
 def doctor(_) -> None:
@@ -152,7 +183,7 @@ def main(argv=None) -> None:
 
     look = argparse.ArgumentParser(add_help=False)
     g = look.add_argument_group("caption look")
-    g.add_argument("--style", choices=["pop", "highlight", "clean", "none"], help="how words appear")
+    g.add_argument("--style", help="how words appear: pop, highlight, clean, none, or a caption from a pack such as my-pack/neon")
     g.add_argument("--font", help="a name from: potatocut fonts, or the path of a font file")
     g.add_argument("--size", type=float, help="percent of the normal size, 40 to 250")
     g.add_argument("--color", help='text colour, such as "#ffffff"')
@@ -186,6 +217,9 @@ def main(argv=None) -> None:
     st = sub.add_parser("style", parents=[look], help="change how the captions look, keeping your edits")
     st.add_argument("project", type=Path)
     sub.add_parser("fonts", help="list the built-in caption fonts")
+    pk = sub.add_parser("packs", help="list, install or check template packs")
+    pk.add_argument("action", nargs="?", choices=["add", "check"])
+    pk.add_argument("path", nargs="?", type=Path)
     sub.add_parser("edit", parents=[planning, look, rendering, where], help="plan and render in one go")
     a = p.parse_args(argv)
     try:
@@ -193,6 +227,8 @@ def main(argv=None) -> None:
             doctor(a)
         elif a.cmd == "fonts":
             list_fonts()
+        elif a.cmd == "packs":
+            manage_packs(a)
         elif a.cmd == "style":
             restyle(a)
         elif a.cmd == "plan":

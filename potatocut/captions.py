@@ -27,6 +27,12 @@ DEFAULTS = {
 LIMITS = {"size": (40, 250), "outline": (0, 12), "words": (1, 8)}
 
 
+def marked(text: str) -> list[tuple[str, bool]]:
+    """Words, and whether each was marked for emphasis like *this*."""
+    text = re.sub(r"\*([^\s*](?:[^*]*[^\s*])?)\*", lambda m: " ".join("\0" + w for w in m[1].split()), text)
+    return [(w.replace("\0", ""), "\0" in w) for w in text.split()]
+
+
 def settings(t: dict) -> dict:
     return {**DEFAULTS, **(t.get("caption_style") or {})}
 
@@ -53,6 +59,11 @@ def check(t: dict) -> list[str]:
     return bad
 
 
+def place(t: dict, w: int, h: int) -> str:
+    tall = h > w
+    return {"bottom": f"bottom:{24 if tall else 9}%", "top": f"top:{12 if tall else 8}%", "middle": "top:50%"}[settings(t)["position"]]
+
+
 def css(t: dict, w: int, h: int, fonts: Path) -> str:
     """CSS for the captions. Copies the chosen font next to the composition."""
     c = settings(t)
@@ -64,19 +75,19 @@ def css(t: dict, w: int, h: int, fonts: Path) -> str:
         licence = "OFL-" + re.split(r"[-.]", file)[0]
         shutil.copyfile(ASSETS / f"{licence[4:]}-OFL.txt", fonts / f"{licence}.txt")
     size = min(w * 0.088, h * 0.075) * c["size"] / 100
-    tall = h > w
-    place = {"bottom": f"bottom:{24 if tall else 9}%", "top": f"top:{12 if tall else 8}%", "middle": "top:50%;translate:0 -50%"}[c["position"]]
+    middle = "translate:0 -50%;" if c["position"] == "middle" else ""
     edge = f"-webkit-text-stroke:{c['outline'] * size / 50:.2f}px {c['outline_color']};paint-order:stroke fill;" if c["outline"] else ""
     plain = c["background"] == "none"
     shadow = "text-shadow:0 .05em .2em #000c" + ("" if c["outline"] else ",0 0 .06em #000") + ";" if plain else ""
     box = "" if plain else f"background:{c['background']};border-radius:.35em;padding:.12em .35em;"
     return f"""
 @font-face{{font-family:"Caption";src:url(fonts/{name});font-weight:100 900}}
-.cap{{position:absolute;left:6%;right:6%;{place};text-align:center;font-family:"Caption",sans-serif;font-weight:{weight};color:{c['color']};font-size:{size:.1f}px;line-height:{line};{shadow}{edge}{'text-transform:uppercase;' if c['uppercase'] else ''}}}
+.cap{{position:absolute;left:6%;right:6%;{place(t, w, h)};{middle}text-align:center;font-family:"Caption",sans-serif;font-weight:{weight};color:{c['color']};font-size:{size:.1f}px;line-height:{line};{shadow}{edge}{'text-transform:uppercase;' if c['uppercase'] else ''}}}
 .cap div{{display:inline-block;max-width:100%;{box}}}
 .cap span{{display:inline-block;margin:0 .13em}}
 {".pop span" if plain else ".pop div"}{{animation:pop .22s cubic-bezier(.2,1.5,.4,1) var(--d,0s) both}}
 .highlight span{{animation:hot var(--l) steps(1,end) var(--d)}}
+.cap .star{{color:{c['highlight']}}}
 @keyframes pop{{from{{opacity:0;transform:translateY(.35em) scale(.75)}}}}
 @keyframes hot{{0%{{color:{c['highlight']}}}100%{{color:{c['color']}}}}}
 """

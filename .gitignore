@@ -14,5 +14,8 @@ cache/
 *.mkv
 *.wav
 !templates/**/*.mp4
+!potatocut/packs/**/*.wav
 .pytest_cache/
 *.egg-info/
+# packs you install stay on your PC
+/packs/
