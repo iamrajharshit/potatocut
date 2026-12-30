@@ -250,7 +250,7 @@ def test_storyteller_reads_again_when_a_word_is_wrong(monkeypatch, tmp_path):
     monkeypatch.setattr(storyteller, "fetch", lambda v: tmp_path)
     monkeypatch.setattr(storyteller, "treat", lambda x, *a: x)
     s = storyteller.Storyteller("hindi-storyteller", 0.9, {})
-    monkeypatch.setattr(s, "take", lambda text, tone, seed: takes.append(seed) or np.full(storyteller.OWN * 2, 0.1, dtype=np.float32))
+    monkeypatch.setattr(s, "take", lambda text, spans, rate, seed: takes.append(seed) or np.full(storyteller.OWN * 2, 0.1, dtype=np.float32))
     monkeypatch.setattr(s, "hear", lambda x: [{"start": i * 0.5, "end": i * 0.5 + 0.4, "text": w} for i, w in enumerate(("राजा वन गया" if len(takes) > 1 else "बाजा धन खाया").split())])
     sound, times = s.read("राजा वन गया", "sad")
     assert takes == [1, 2] and len(times) == 3 and times[1] == pytest.approx(0.5, abs=0.1)
@@ -314,3 +314,69 @@ def test_own_voices_are_there():
         codes = np.load(storyteller.VOICE_FOLDER / f"{who}.npy")
         assert codes.shape[1] == 10 and len(codes) > 50
         assert {f"hindi-{who}", f"english-{who}"} <= set(voice.names())
+
+
+def test_pauses_follow_the_punctuation():
+    rate, words = storyteller.OWN, "राजा वन, गया। फिर लौटा।".split()
+    t = np.arange(rate * 7) / rate
+    sound = (0.2 * np.sin(2 * np.pi * 140 * t)).astype(np.float32)
+    for a, b in ((0.5, 1.0), (1.5, 2.2), (2.7, 4.2), (4.7, 5.0)):  # inside a phrase, a comma, a full stop, inside a phrase
+        sound[round(a * rate):round(b * rate)] = 0
+    done, new, ends = storyteller.breathe(sound, words, [0.0, 1.0, 2.2, 4.2, 5.0], {2: 1.0, 4: 1.0}, {})
+    gaps = [(b - a) / rate for a, b, *_ in storyteller.rests(done, words, new)]
+    assert len(gaps) == 4 and gaps[0] < 0.13 and gaps[3] < 0.13 and 0.12 < gaps[1] < 0.22 and 0.26 < gaps[2] < 0.42
+    assert new == sorted(new) and len(ends) == 1 and new[2] < ends[0] / rate < new[3]
+    asked = storyteller.breathe(sound, words, [0.0, 1.0, 2.2, 4.2, 5.0], {2: 1.0, 4: 1.0}, {2: 1.0})[0]
+    assert len(asked) > len(done) + rate * 0.4
+
+
+def test_room_fills_the_silence_softly():
+    x = np.zeros(48000, dtype=np.float32)
+    x[:10000] = 0.2 * np.sin(np.arange(10000) / 20)
+    y = storyteller.room(x, 48000)
+    level = lambda a: 20 * np.log10(np.sqrt(np.mean(y[a:a + 2000] ** 2)) + 1e-9)
+    assert len(y) == len(x) and level(10200) > level(20000) > level(40000) > -75 and level(40000) < -50
+
+
+def test_a_sentence_flows_from_one_scene_into_the_next(monkeypatch, tmp_path):
+    asked = []
+
+    class Teller:
+        def key(self, text, tone):
+            return text + tone
+
+        def tell(self, lines):  # half a second for each word
+            asked.append([n[0] for n in lines])
+            count = [len(n[0].split()) for n in lines]
+            return np.ones(sum(count) * voice.RATE // 2, dtype=np.float32), [k / 2 for k in range(sum(count))], [sum(count[:k + 1]) / 2 for k in range(len(count))]
+
+    monkeypatch.setattr(voice, "reader", lambda *a: Teller())
+    monkeypatch.setattr(voice, "save", lambda *a: None)
+    scenes = [{"id": 1, "say": "एक छोटा लड़का,", "mood": "calm"}, {"id": 2, "say": "आगे आया।", "mood": "calm", "pause": 0.3},
+              {"id": 3, "say": "सब चुप थे।", "mood": "calm", "hush": 0.5}]
+    told = story.narrate({"voice": {"name": "hindi-vikram"}, "language": "hi", "scenes": scenes}, tmp_path)["scenes"]
+    assert asked == [["एक छोटा लड़का,", "आगे आया।"], ["सब चुप थे।"]]  # a hush ends the flow
+    assert told[0]["end"] == told[1]["start"] == pytest.approx(0.35 + 1.5)
+    assert told[1]["times"] == pytest.approx([1.85, 2.35]) and told[1]["end"] == pytest.approx(1.85 + 1.0 + 0.3 + 0.5)
+
+
+def test_only_a_voice_program_left_behind_is_stopped(monkeypatch, tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "zonos3-server"])
+    try:
+        note = tmp_path / "server.pid"
+        killed = []
+        monkeypatch.setattr(storyteller.os, "kill", lambda pid, sig: killed.append(pid))
+        for owner, pid in ((os.getpid(), left.pid), (999999999, os.getpid())):  # its owner still runs; another program has the number
+            note.write_text(f"{owner} {pid}")
+            storyteller.clear(note)
+        assert killed == []
+        if os.path.isdir("/proc"):
+            note.write_text(f"999999999 {left.pid}")
+            storyteller.clear(note)
+            assert killed == [left.pid]
+    finally:
+        left.terminate()

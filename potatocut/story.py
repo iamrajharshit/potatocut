@@ -2,6 +2,7 @@
 
 story.json is the only file to edit. The narration and timeline.json are made again from it at every render.
 """
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -383,55 +384,93 @@ def narrate(s: dict, folder: Path) -> dict:
         sound, spots = voice.recorded_whole(_inside(folder, v["file"]), texts, s["language"], folder, v.get("model") or ("small" if s["language"] == "en" else "large-v3-turbo"))
         voice.save(sound, folder / "narration.wav")
         return {"duration": round(len(sound) / voice.RATE, 3), "scenes": [{"start": a, "end": b, "times": t} for a, b, t in spots]}
-    readers = {}
     cache = folder / "voice"
     cache.mkdir(exist_ok=True)
-    parts, spots, at, used = [np.zeros(round(LEAD * voice.RATE), dtype=np.float32)], [], 0.0, set()
+    aloud, storytelling = read_aloud(s, texts, cache)
+    parts, spots, at = [np.zeros(round(LEAD * voice.RATE), dtype=np.float32)], [], 0.0
     for i, (x, text) in enumerate(zip(scenes, texts)):
-        lead = LEAD if i == 0 else 0
+        lead, flows = LEAD if i == 0 else 0, False
         if not text:
             sound, times = np.zeros(0, dtype=np.float32), []
             length = x["seconds"]
         else:
-            if x.get("recording"):
-                sound, times = voice.recorded_scene(_inside(folder, x["recording"]), text)
-            else:
-                pieces, times, told = [], [], 0.0
-                lines = delivery(x)
-                for k, line in enumerate(lines):
-                    who = s.get("voices", {}).get(line.get("by"), {})  # a character may have a voice of its own
-                    name, deeper = line.get("voice") or who.get("name") or x.get("voice") or v["name"], who.get("deeper", 0)
-                    if (name, deeper) not in readers:
-                        readers[name, deeper] = voice.reader(name, v.get("speed", 0.9), s.get("sayings", {}), deeper)
-                    reader = readers[name, deeper]
-                    file = cache / f"{reader.key(line['text'], line['tone'])}.npz"
-                    if file.is_file():
-                        with np.load(file) as d:
-                            piece, when = d["sound"], d["times"].tolist()
-                    else:
-                        print(f"Reading scene {x['id']} aloud{f', line {k + 1}' if len(lines) > 1 else ''}.", flush=True)
-                        piece, when = reader.read(line["text"], line["tone"])
-                        np.savez(file, sound=piece, times=np.array(when))
-                    used.add(file)
-                    gap = np.zeros(round(line.get("pause", 0.4 if k + 1 < len(lines) else 0) * voice.RATE), dtype=np.float32)
-                    times += [round(told + t, 3) for t in when]
-                    pieces += [piece, gap]
-                    told += (len(piece) + len(gap)) / voice.RATE
-                sound = np.concatenate(pieces)
+            sound, times, flows = (*voice.recorded_scene(_inside(folder, x["recording"]), text), False) if x.get("recording") else aloud[i]
             spoken = len(sound) / voice.RATE
-            length = max(x.get("seconds") or 0, spoken + x.get("pause", GAP)) + (TAIL if i + 1 == len(scenes) else 0)
+            length = max(x.get("seconds") or 0, spoken + (0 if flows else x.get("pause", GAP))) + (TAIL if i + 1 == len(scenes) else 0)
         if i + 1 < len(scenes):
             length += scenes[i + 1].get("hush", 0)
         parts += [sound, np.zeros(round(length * voice.RATE) - len(sound), dtype=np.float32)]
         spots.append({"start": round(at, 3), "end": round(at + lead + length, 3), "times": [round(at + lead + t, 3) for t in times],
                       "spoken": round(at + lead + len(sound) / voice.RATE, 3)})
         at += lead + length
+    sound = np.concatenate(parts)
+    if storytelling and not any(x.get("recording") for x in scenes):
+        sound = storyteller.room(sound, voice.RATE)
+    voice.save(sound, folder / "narration.wav")
+    return {"duration": round(len(sound) / voice.RATE, 3), "scenes": spots}
+
+
+def read_aloud(s: dict, texts: list[str], cache: Path) -> tuple[dict, bool]:
+    """Read every scene without a recording. {scene: (sound, word times, whether the next scene goes on in the same flow)}, and whether a storyteller read.
+
+    A storyteller reads lines that follow each other in one flow, also from one scene into the next, as a person would."""
+    import numpy as np
+
+    v, scenes, readers, groups = s["voice"], s["scenes"], {}, []
+    for i, x in enumerate(scenes):
+        if not texts[i] or x.get("recording"):
+            continue
+        lines = delivery(x)
+        for k, line in enumerate(lines):
+            who = s.get("voices", {}).get(line.get("by"), {})  # a character may have a voice of its own
+            name, deeper = line.get("voice") or who.get("name") or x.get("voice") or v["name"], who.get("deeper", 0)
+            if (name, deeper) not in readers:
+                readers[name, deeper] = voice.reader(name, v.get("speed", 0.9), s.get("sayings", {}), deeper)
+            reader, final = readers[name, deeper], k + 1 == len(lines)
+            # The rest after the last line of a scene is the pause of the scene.
+            item = {"scene": i, "text": line["text"], "tone": line["tone"], "pause": x.get("pause", line.get("pause")) if final else line.get("pause")}
+            last = groups[-1][1][-1] if groups else None
+            goes_on = last and groups[-1][0] is reader and hasattr(reader, "tell") and sum(len(n["text"]) for n in groups[-1][1]) + len(item["text"]) < 260  # in longer takes the voice begins to drift
+            if goes_on and (last["scene"] == i or last["scene"] == i - 1 and not x.get("hush") and (last["pause"] or 0) <= 0.8 and not scenes[i - 1].get("seconds")):
+                groups[-1][1].append(item)
+            else:
+                groups.append((reader, [item]))
+    used, out = set(), {}
+    for g, (reader, items) in enumerate(groups):
+        name = " ".join(reader.key(n["text"], n["tone"]) + str(n["pause"]) for n in items)
+        file = cache / f"{hashlib.sha1(name.encode()).hexdigest()[:16]}.npz"
+        used.add(file)
+        if file.is_file():
+            with np.load(file) as d:
+                piece, when, ends = d["sound"], d["times"].tolist(), d["ends"].tolist()
+        else:
+            a, b = items[0]["scene"] + 1, items[-1]["scene"] + 1
+            print(f"Reading scene {a} aloud." if a == b else f"Reading scenes {a} to {b} aloud.", flush=True)
+            if hasattr(reader, "tell"):
+                piece, when, ends = reader.tell([(n["text"], n["tone"], n["pause"]) for n in items])
+            else:
+                piece, when = reader.read(items[0]["text"], items[0]["tone"])
+                ends = [len(piece) / voice.RATE]
+            np.savez(file, sound=piece, times=np.array(when), ends=np.array(ends))
+        begin = word = 0
+        for k, (n, end) in enumerate(zip(items, ends)):
+            i, final = n["scene"], k + 1 == len(items)
+            count = len(n["text"].split())
+            sound, times, _ = out.get(i, (np.zeros(0, dtype=np.float32), [], False))
+            so_far = len(sound) / voice.RATE
+            times = times + [round(so_far + max(t - begin, 0), 3) for t in when[word:word + count]]
+            part = [sound, piece[round(begin * voice.RATE):None if final else round(end * voice.RATE)]]
+            out[i] = (np.concatenate(part), times, not final)
+            begin, word = end, word + count
+        i = items[-1]["scene"]
+        if g + 1 < len(groups) and groups[g + 1][1][0]["scene"] == i:  # another voice speaks in the same scene
+            sound, times, _ = out[i]
+            rest = items[-1]["pause"] if items[-1]["pause"] is not None else 0.4
+            out[i] = (np.concatenate([sound, np.zeros(round(rest * voice.RATE), dtype=np.float32)]), times, False)
     for old in cache.glob("*.npz"):  # readings of older wording
         if old not in used:
             old.unlink()
-    sound = np.concatenate(parts)
-    voice.save(sound, folder / "narration.wav")
-    return {"duration": round(len(sound) / voice.RATE, 3), "scenes": spots}
+    return out, any(hasattr(r, "tell") for r in readers.values())
 
 
 def says(x: dict) -> list:
