@@ -5,6 +5,7 @@ __pycache__/
 .env
 # personal footage, models and renders stay on your PC
 raw/
+projects/
 renders/
 models/
 cache/
@@ -13,3 +14,5 @@ cache/
 *.mkv
 *.wav
 !templates/**/*.mp4
+.pytest_cache/
+*.egg-info/

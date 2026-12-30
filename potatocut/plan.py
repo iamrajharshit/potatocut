@@ -1,0 +1,153 @@
+"""Turn a transcript into timeline.json: what to keep, what to cut and what the captions say.
+
+All times in the timeline are seconds in the ORIGINAL video, so any part can be edited without shifting the rest.
+"""
+import re
+from difflib import SequenceMatcher
+
+PAD_BEFORE, PAD_AFTER = 0.10, 0.18
+FILLERS = {"um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "hmmm"}
+MAX_WORDS, MAX_CHARS, MAX_SECONDS = 4, 28, 2.4
+
+
+def norm(word: str) -> str:
+    # \w alone drops Hindi vowel signs, so keep the whole Devanagari block
+    return re.sub(r"[^\w\u0900-\u0963\u0966-\u097F]", "", word.lower())
+
+
+def is_retake(first: list[str], second: list[str]) -> bool:
+    """True when the second try starts with the same words as the first."""
+    a, b = [w for w in map(norm, first) if w], [w for w in map(norm, second) if w]
+    if len(a) < 3 or len(b) < len(a):
+        return False
+    return SequenceMatcher(None, " ".join(a), " ".join(b[: len(a)])).ratio() >= 0.85
+
+
+def build(info: dict, transcript: dict, source: str, max_gap=0.5) -> dict:
+    regions = transcript["regions"]
+    segments, captions = [], []
+    if not regions:
+        segments = [{"id": 1, "start": 0.0, "end": round(info["duration"], 3), "keep": True, "reason": "no speech found", "text": ""}]
+    spans = []
+    for i, r in enumerate(regions):
+        words = r["words"]
+        texts = [w["text"] for w in words]
+        nxt = [w["text"] for w in regions[i + 1]["words"]] if i + 1 < len(regions) else []
+        keep, reason = True, "speech"
+        if words and is_retake(texts, nxt):
+            keep, reason = False, "repeated take, the next try is kept"
+        elif words and all(norm(t) in FILLERS for t in texts):
+            keep, reason = False, "filler word"
+        elif not words:
+            reason = "sound without words"
+        elif looks_wrong(texts):
+            reason = "speech, but the text looks wrong: listen and fix it"
+        # Cut fillers inside a sentence only when their times are measured, not estimated.
+        pieces = _split_fillers(r) if keep and r["exact"] else [(r["start"], r["end"], words)]
+        for a, b, ws in pieces:
+            spans.append({"start": a, "end": b, "keep": keep, "reason": reason, "words": ws})
+
+    for i, s in enumerate(spans):
+        prev_end = spans[i - 1]["end"] if i else 0.0
+        next_start = spans[i + 1]["start"] if i + 1 < len(spans) else info["duration"]
+        gap_before, gap_after = s["start"] - prev_end, next_start - s["end"]
+        # Short pauses stay whole; long ones shrink to the padding. Neighbours never overlap.
+        a = s["start"] - (gap_before / 2 if gap_before <= max_gap and i else min(PAD_BEFORE, gap_before))
+        b = s["end"] + (gap_after / 2 if gap_after <= max_gap and i + 1 < len(spans) else min(PAD_AFTER, gap_after))
+        segments.append({"id": len(segments) + 1, "start": round(max(0, a), 3), "end": round(min(info["duration"], b), 3),
+                         "keep": s["keep"], "reason": s["reason"], "text": " ".join(w["text"] for w in s["words"])})
+        if s["words"]:
+            captions += _captions(s["words"], len(captions))
+    return {
+        "version": 1, "source": source, "language": transcript["language"],
+        "video": info, "format": "original", "style": "pop",
+        "segments": segments, "captions": captions,
+    }
+
+
+def _split_fillers(r: dict) -> list[tuple]:
+    pieces, cur, start = [], [], r["start"]
+    for w in r["words"]:
+        if norm(w["text"]) in FILLERS:
+            if cur:
+                pieces.append((start, max(start, w["start"]), cur))
+            cur, start = [], w["end"]
+        else:
+            cur.append(w)
+    if cur:
+        pieces.append((start, max(r["end"], start), cur))
+    return pieces or [(r["start"], r["end"], r["words"])]
+
+
+def _captions(words: list[dict], n: int) -> list[dict]:
+    """Short groups of similar size, so no word is left alone on screen."""
+    out, sentence = [], []
+
+    def flush():
+        i, left = 0, len(sentence)
+        while left:
+            size = -(-left // -(-left // MAX_WORDS))  # share the rest out evenly
+            while size > 1 and (
+                len(" ".join(w["text"] for w in sentence[i:i + size])) > MAX_CHARS
+                or sentence[i + size - 1]["end"] - sentence[i]["start"] > MAX_SECONDS
+            ):
+                size -= 1
+            g = sentence[i:i + size]
+            out.append({"id": n + len(out) + 1, "start": g[0]["start"], "end": g[-1]["end"],
+                        "text": " ".join(w["text"] for w in g), "times": [w["start"] for w in g]})
+            i, left = i + size, left - size
+        sentence.clear()
+
+    for w in words:
+        sentence.append(w)
+        if re.search(r"[.!?।]$", w["text"]):
+            flush()
+    flush()
+    return out
+
+
+def looks_wrong(texts: list[str]) -> bool:
+    """Speech models sometimes get stuck and repeat one word."""
+    w = [norm(t) for t in texts]
+    return any(w[i] and len(set(w[i:i + 4])) == 1 for i in range(len(w) - 3))
+
+
+def check(t: dict) -> list[str]:
+    """Problems that would break a render, in plain words."""
+    bad, last = [], 0.0
+    dur = t["video"]["duration"]
+    for s in t["segments"]:
+        if s["end"] <= s["start"]:
+            bad.append(f"Segment {s['id']}: end must be after start.")
+        if s["start"] < 0 or s["end"] > dur + 0.05:
+            bad.append(f"Segment {s['id']}: outside the video (0 to {dur:.2f} s).")
+        if s["start"] < last - 0.001:
+            bad.append(f"Segment {s['id']}: overlaps the segment before it.")
+        last = max(last, s["end"])
+    if not any(s["keep"] for s in t["segments"]):
+        bad.append("Every segment is cut, so there is nothing to render.")
+    for c in t["captions"]:
+        if c["end"] <= c["start"]:
+            bad.append(f"Caption {c['id']}: end must be after start.")
+    if t.get("format") not in ("original", "reel"):
+        bad.append('format must be "original" or "reel".')
+    if t.get("style") not in ("pop", "highlight", "clean", "none"):
+        bad.append('style must be "pop", "highlight", "clean" or "none".')
+    return bad
+
+
+def on_output(t: dict, start: float, end: float) -> tuple[float, float, float] | None:
+    """Where a caption lands in the edited video: (start, end, shift). None if that part was cut."""
+    at, mid = 0.0, (start + end) / 2
+    for s in t["segments"]:
+        if not s["keep"]:
+            continue
+        if s["start"] <= mid <= s["end"]:
+            shift = at - s["start"]
+            return max(start, s["start"]) + shift, min(end, s["end"]) + shift, shift
+        at += s["end"] - s["start"]
+    return None
+
+
+def output_duration(t: dict) -> float:
+    return sum(s["end"] - s["start"] for s in t["segments"] if s["keep"])
