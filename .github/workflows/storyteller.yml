@@ -1,0 +1,57 @@
+# Builds the storyteller voice program (ZONOS3-Mini by Zyphra, Apache 2.0) from its public source.
+# It only builds and tries it. Nothing is published: the zip files are attached to the run for 30 days.
+name: storyteller
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/storyteller.yml]
+permissions:
+  contents: read
+env:
+  SOURCE: 9d9dfaae33f8b8303f22966e7b047fb976f261b2
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, name: windows-x64, exe: zonos3-server.exe }
+          - { os: ubuntu-22.04, name: linux-x64, exe: zonos3-server }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get the source
+        run: |
+          git clone --filter=blob:none https://github.com/Zyphra/ZONOS3-Mini src
+          cd src
+          git checkout "$SOURCE"
+          git submodule update --init --depth 1 servers/ggml/ggml third_party/zyphra-textnorm
+      - name: Build
+        run: |
+          cd src/servers/ggml
+          # No instructions newer than 2013 (AVX2), so it runs on older PCs too.
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_OPENMP=OFF -DBUILD_SHARED_LIBS=OFF
+          cmake --build build --config Release --target zonos3-server -j 4
+      - name: Pack
+        run: |
+          mkdir out
+          cp "$(find src/servers/ggml/build -name '${{ matrix.exe }}' | head -1)" out/
+          cp src/LICENSE src/NOTICE out/
+          cp -r src/third_party/licenses out/licenses
+      - name: Try it
+        run: |
+          B=https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/8843977b1f3340c2bd8d7082692809ad5189e33c/gguf
+          mkdir -p m/voices/Hindi && cd m
+          for f in backbone-ptq.gguf zac-keep2.gguf steer.gguf voices/Hindi/Arjun_hi_M_1.wav voices/Hindi/Arjun_hi_M_1.codes.npy voices/Hindi/Arjun_hi_M_1.embedding.npy; do curl -sfL -o $f $B/$f; done
+          ../out/${{ matrix.exe }} backbone-ptq.gguf --zac zac-keep2.gguf --steer steer.gguf --tts-default-voices-dir voices --port 1919 --batch 1 > log.txt 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:1919/v2/speakers > s.json && break; sleep 2; done
+          cat log.txt
+          ID=$(grep -o 'default_[0-9a-f]*' s.json | head -1)
+          printf '{"text":"राजा ने पर्वत को देखा।","language":"hi","stream":false,"format":"wav","seed":1,"speaker_embedding_id":"%s","controls":{"expressive.expressive":1}}' "$ID" > body.json
+          curl -sf http://127.0.0.1:1919/v2/generate -H 'Content-Type: application/json' -d @body.json -o ../out/test.wav
+          ls -l ../out/test.wav && test "$(wc -c < ../out/test.wav)" -gt 60000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "storyteller-${{ matrix.name }}", path: out, retention-days: 30 }
