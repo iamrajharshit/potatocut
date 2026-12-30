@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from .media import PotatoError, probe, run, tool
+from . import graphics
 from .plan import check, on_output, output_duration
 
 HYPERFRAMES = "hyperframes@0.10.82"
@@ -67,9 +68,9 @@ video{position:absolute;inset:0;width:100%%;height:100%%}
 .cap{position:absolute;left:6%%;right:6%%;bottom:%(bottom)d%%;text-align:center;color:#fff;font-size:%(font)dpx;line-height:1.3;text-shadow:0 .05em .2em #000c,0 0 .06em #000}
 .cap span{display:inline-block;margin:0 .13em}
 .pop span{animation:pop .22s cubic-bezier(.2,1.5,.4,1) var(--d) both}
-.highlight span{margin:0 .17em;animation:hot var(--l) steps(1,end) var(--d)}
+.highlight span{animation:hot var(--l) steps(1,end) var(--d)}
 @keyframes pop{from{opacity:0;transform:translateY(.35em) scale(.75)}}
-@keyframes hot{0%%{color:#f3c766;transform:scale(1.08)}100%%{color:#fff;transform:none}}
+@keyframes hot{0%%{color:#f3c766}100%%{color:#fff}}
 """
 
 
@@ -116,27 +117,32 @@ def render(t: dict, folder: Path, out: Path, draft=False, low_memory=False) -> d
     duration = min(output_duration(t), probe(base)["duration"])
     caps = [] if t["style"] == "none" else captions_html(t, duration)
     out.parent.mkdir(parents=True, exist_ok=True)
-    if not caps:
+    card = graphics.end_card(t)
+    total = duration + (graphics.END_CARD_SECONDS if card else 0)
+    extras, warnings = graphics.build(t, duration, total)
+    if not caps and not extras:
         shutil.copyfile(base, out)
-        return {"output": str(out), "duration": duration, "captions": 0}
+        return {"output": str(out), "duration": duration, "captions": 0, "graphics": 0, "warnings": warnings}
     w, h = size
-    for f in ("Poppins-ExtraBold.ttf", "Poppins-OFL.txt"):
+    for f in ("Poppins-ExtraBold.ttf", "Poppins-Medium.ttf", "Poppins-OFL.txt"):
         shutil.copyfile(ASSETS / f, comp / "fonts" / f)
-    css = CSS % {"w": w, "h": h, "font": round(min(w * 0.088, h * 0.075)), "bottom": 24 if h > w else 9}
+    css = CSS % {"w": w, "h": h, "font": round(min(w * 0.088, h * 0.075)), "bottom": 24 if h > w else 9} + graphics.css(w, h)
     (comp / "index.html").write_text(
         f'<!doctype html><html lang="{html.escape(str(t["language"]))}"><head><meta charset="utf-8"><title>PotatoCut</title><style>{css}</style></head><body>\n'
-        f'<div id="stage" data-composition-id="potatocut" data-start="0" data-duration="{duration:.3f}" data-width="{w}" data-height="{h}" data-fps="{fps}" data-no-timeline>\n'
+        f'<div id="stage" data-composition-id="potatocut" data-start="0" data-duration="{total:.3f}" data-width="{w}" data-height="{h}" data-fps="{fps}" data-no-timeline>\n'
         f'<video id="v" class="clip" data-start="0" data-duration="{duration:.3f}" data-track-index="0" src="cut.mp4" muted playsinline></video>\n'
-        + "\n".join(caps) + "\n</div></body></html>\n", encoding="utf-8")
+        + "\n".join(caps + extras) + "\n</div></body></html>\n", encoding="utf-8")
     silent = comp / "silent.mp4"
     cmd = [tool("npx"), "-y", HYPERFRAMES, "render", comp, "-o", silent, "--quiet", "--quality", "draft" if draft else "looks"]
     cmd += ["--low-memory-mode"] if low_memory else ["--workers", "2"]
     run(cmd, env={**os.environ, "HYPERFRAMES_NO_TELEMETRY": "1"})
     if not silent.is_file():
         raise PotatoError("HyperFrames finished without making a video. Run: npx hyperframes doctor")
-    audio = ["-map", "1:a", "-c:a", "copy"] if t["video"]["has_audio"] else []
+    # apad fills the end card with silence; -shortest stops it at the last frame
+    sound = ["-af", f"apad=whole_dur={total:.3f}", "-c:a", "aac", "-b:a", "192k"] if card else ["-c:a", "copy"]
+    audio = ["-map", "1:a", *sound] if t["video"]["has_audio"] else []
     run([tool("ffmpeg"), "-v", "error", "-y", "-i", silent, "-i", base, "-map", "0:v", *audio, "-c:v", "copy", "-movflags", "+faststart", out])
-    return {"output": str(out), "duration": duration, "captions": len(caps)}
+    return {"output": str(out), "duration": duration, "captions": len(caps), "graphics": len(extras), "warnings": warnings}
 
 
 def contact_sheet(video: Path, out: Path, frames=12) -> None:

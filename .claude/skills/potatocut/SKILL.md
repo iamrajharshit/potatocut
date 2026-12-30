@@ -1,6 +1,6 @@
 ---
 name: potatocut
-description: Edit a raw talking video on this PC - cut silences and repeated takes, pick the best parts, add Hindi, English or Hinglish captions, make a reel. Use when the user gives a video file and asks to edit, clean up, shorten or caption it.
+description: Edit a raw talking video on this PC - cut silences and repeated takes, pick the best parts, add Hindi, English or Hinglish captions, add on-screen graphics, make a reel. Use when the user gives a video file and asks to edit, clean up, shorten or caption it.
 ---
 
 # Editing a video with PotatoCut
@@ -28,6 +28,8 @@ All times are seconds in the original video. Change only these:
 - `segments[].start` and `end`: trim or extend. Segments must stay in order and must not overlap.
 - `captions[].text`: what appears on screen. Leave `start`, `end` and `times` alone.
 - `format`: `original` or `reel` (1080x1920, cropped to the middle).
+- `graphics`: on-screen graphics, see below.
+- `progress_bar`: `true` shows a thin bar at the top.
 - `style`: `pop`, `highlight`, `clean` or `none`.
 
 ## Choosing what to keep
@@ -44,6 +46,25 @@ All times are seconds in the original video. Change only these:
 - **English:** fix names and punctuation.
 - Fix only what was misheard. Do not reword the speaker. When unsure about a name or number, ask.
 - Keep each caption to about 28 characters.
+
+## Graphics
+
+Add these to `graphics`. `start` and `end` are seconds in the original video, inside a part that is kept.
+
+```json
+{"type": "title", "start": 0.9, "end": 4.0, "text": "Slow laptop?", "sub": "3 aasan steps"}
+{"type": "name_tag", "start": 6.0, "end": 9.5, "name": "Name", "role": "What they do"}
+{"type": "points", "start": 12.0, "end": 18.0, "title": "Kya karna hai", "items": ["First", "Second"]}
+{"type": "number", "start": 20.0, "end": 23.0, "value": 16, "suffix": " GB", "label": "RAM"}
+{"type": "label", "start": 24.0, "end": 26.0, "text": "Comment karo!"}
+{"type": "end_card", "text": "Follow for more", "sub": "@handle"}
+```
+
+- Only show facts, names, numbers and handles the speaker says or the user gives you. Never invent them.
+- Use a graphic when it makes a point clearer: a title in the first 3 seconds, points for a list, a number for a statistic. About one every 6 to 10 seconds is enough.
+- Do not repeat the caption word for word. Keep titles under 30 characters and points under 28.
+- `title`, `points`, `number` and `label` all sit at the top, so never show two of them at once. Check in `review.jpg` that they do not cover the face.
+- Match the language of the captions.
 
 ## What it cannot do yet
 

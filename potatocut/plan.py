@@ -61,7 +61,7 @@ def build(info: dict, transcript: dict, source: str, max_gap=0.5) -> dict:
     return {
         "version": 1, "source": source, "language": transcript["language"],
         "video": info, "format": "original", "style": "pop",
-        "segments": segments, "captions": captions,
+        "segments": segments, "captions": captions, "graphics": [], "progress_bar": False,
     }
 
 
@@ -112,6 +112,25 @@ def looks_wrong(texts: list[str]) -> bool:
     return any(w[i] and len(set(w[i:i + 4])) == 1 for i in range(len(w) - 3))
 
 
+GRAPHICS = {
+    "title": {"text": str}, "name_tag": {"name": str}, "points": {"items": list},
+    "number": {"value": (int, float)}, "label": {"text": str}, "end_card": {"text": str},
+}
+
+
+def check_graphic(g: dict, i: int) -> list[str]:
+    kind = g.get("type")
+    if kind not in GRAPHICS:
+        return [f"Graphic {i}: type must be one of {', '.join(GRAPHICS)}."]
+    bad = [f"Graphic {i} ({kind}): needs \"{k}\"." for k, types in GRAPHICS[kind].items()
+           if not isinstance(g.get(k), types) or g[k] in ("", [])]
+    if kind != "end_card" and not (isinstance(g.get("start"), (int, float)) and isinstance(g.get("end"), (int, float)) and g["end"] > g["start"]):
+        bad.append(f"Graphic {i} ({kind}): needs start and end, with end after start.")
+    if kind == "points" and isinstance(g.get("items"), list) and len(g["items"]) > 5:
+        bad.append(f"Graphic {i} (points): use 5 items or fewer.")
+    return bad
+
+
 def check(t: dict) -> list[str]:
     """Problems that would break a render, in plain words."""
     bad, last = [], 0.0
@@ -129,6 +148,8 @@ def check(t: dict) -> list[str]:
     for c in t["captions"]:
         if c["end"] <= c["start"]:
             bad.append(f"Caption {c['id']}: end must be after start.")
+    for i, g in enumerate(t.get("graphics", []), 1):
+        bad += check_graphic(g, i)
     if t.get("format") not in ("original", "reel"):
         bad.append('format must be "original" or "reel".')
     if t.get("style") not in ("pop", "highlight", "clean", "none"):

@@ -74,8 +74,10 @@ def do_render(folder: Path, a) -> None:
         raise PotatoError("The output would overwrite your original video. Choose another name.")
     print("Rendering. This is the slow part.", flush=True)
     r = render(t, folder, out, a.draft, a.low_memory)
+    for w in r["warnings"]:
+        print(f"Note: {w}")
     contact_sheet(out, folder / "review.jpg")
-    print(f"Done: {r['output']} ({r['duration']:.1f} s, {r['captions']} captions)\nReview sheet: {folder / 'review.jpg'}")
+    print(f"Done: {r['output']} ({r['duration']:.1f} s, {r['captions']} captions, {r['graphics']} graphics)\nReview sheet: {folder / 'review.jpg'}")
 
 
 def doctor(_) -> None:
