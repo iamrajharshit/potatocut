@@ -82,12 +82,12 @@ def css(t: dict, w: int, h: int, fonts: Path) -> str:
     box = "" if plain else f"background:{c['background']};border-radius:.35em;padding:.12em .35em;"
     return f"""
 @font-face{{font-family:"Caption";src:url(fonts/{name});font-weight:100 900}}
-.cap{{position:absolute;left:6%;right:6%;{place(t, w, h)};{middle}text-align:center;font-family:"Caption",sans-serif;font-weight:{weight};color:{c['color']};font-size:{size:.1f}px;line-height:{line};{shadow}{edge}{'text-transform:uppercase;' if c['uppercase'] else ''}}}
-.cap div{{display:inline-block;max-width:100%;{box}}}
-.cap span{{display:inline-block;margin:0 .13em}}
-{".pop span" if plain else ".pop div"}{{animation:pop .22s cubic-bezier(.2,1.5,.4,1) var(--d,0s) both}}
-.highlight span{{animation:hot var(--l) steps(1,end) var(--d)}}
-.cap .star{{color:{c['highlight']}}}
+.clip.cap{{position:absolute;left:6%;right:6%;{place(t, w, h)};{middle}text-align:center;font-family:"Caption",sans-serif;font-weight:{weight};color:{c['color']};font-size:{size:.1f}px;line-height:{line};{shadow}{edge}{'text-transform:uppercase;' if c['uppercase'] else ''}}}
+.clip.cap div{{display:inline-block;max-width:100%;{box}}}
+.clip.cap span{{display:inline-block;margin:0 .13em}}
+{".cap.pop span" if plain else ".cap.pop div"}{{animation:pop .22s cubic-bezier(.2,1.5,.4,1) var(--d,0s) both}}
+.cap.highlight span{{animation:hot var(--l) steps(1,end) var(--d)}}
+.clip.cap .star{{color:{c['highlight']}}}
 @keyframes pop{{from{{opacity:0;transform:translateY(.35em) scale(.75)}}}}
 @keyframes hot{{0%{{color:{c['highlight']}}}100%{{color:{c['color']}}}}}
 """

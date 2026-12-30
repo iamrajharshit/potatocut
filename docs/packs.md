@@ -46,6 +46,8 @@ A font is used in CSS as `"<pack-id> <name>"`, for example `font-family: "my-pac
 | `exit` | title | length of the leaving animation, in seconds |
 | `min_seconds` | title | shorter uses are skipped with a note |
 | `max_chars` | title | longer text gives a note, not an error |
+| `items` | title | for lists, quizzes and charts: `{"min": 2, "max": 5}`, 5 at most |
+| `end` | title | `true` for an end screen: opaque, full frame, shown after the video |
 | `fit` | title | shrinks long text to one line, see below |
 | `seconds`, `cut` | transition | total length, and the moment inside it when the screen is fully covered |
 
@@ -59,7 +61,7 @@ For captions, each sound also needs `"on"`: `word` (every word except starred on
 
 ## style.css
 
-PotatoCut puts every rule inside the template's own wrapper, so class names cannot clash with other templates. Two rules to follow:
+PotatoCut puts every rule inside the template's own wrapper, so class names cannot clash with other templates. `box-sizing: border-box` is already set. Do not use the class name `clip`. Two more rules:
 
 - `@keyframes` names must start with the template id: `@keyframes board-drop`.
 - Do not use `@font-face`, `@import` or `url()` with a file or web address. `data:` images are fine.
@@ -79,9 +81,18 @@ Placeholders are filled with the user's text, already made safe:
 | `{{text_size}}`, `{{sub_size}}` | title | pixels, from `fit` |
 | `{{lang}}` or `{{script}}` | title, caption | `hi` when the text has Devanagari letters, otherwise `en` |
 | `{{sub_lang}}` | title | the same for `sub` |
+| `{{#items}}...{{/items}}` | title | repeated for each item, see below |
 | `{{word}}` | caption | one word |
 | `{{n}}` | caption | 0 to 3, repeating across words |
 | `{{uid}}` | all | unique each time, for SVG ids: `id="hole-{{uid}}"` |
+
+**Items:** inside `{{#items}}`, use `{{item}}`, `{{i}}` (from 1), `{{item_lang}}`, `{{star}}` (`star` when the user wrote `*like this*`: the right answer or the important line), `{{value}}` as typed, `{{number}}` (only its number: `₹1,500` gives 1500, nothing or a negative gives 0), and `{{share}}`, the value divided by the largest one, 0 to 1. `{{item_size}}` comes from `fit.item` and is the same for all items. `{{#value}}...{{/value}}` hides an empty value. The user writes:
+
+```json
+"items": ["Python", "*JavaScript*", {"text": "Rust", "value": "22%"}]
+```
+
+An end screen lasts 2.5 seconds unless `min_seconds` or the user asks for more.
 
 **Caption:** the file is the inside of one word. PotatoCut adds the outside:
 
@@ -101,6 +112,7 @@ Design in pixels on a canvas whose short side is 1080: 1080x1920 for a reel, 192
 These CSS variables are set on the wrapper:
 
 - `--len`: how long it is on screen. `--out`: when leaving should start (titles). Both in seconds.
+- `--items`: how many items (titles).
 - `--w`, `--h`: canvas size in pixels.
 - `--text-len`, `--sub-len`: number of letters (titles).
 

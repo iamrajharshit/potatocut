@@ -100,6 +100,11 @@ class Template:
         for k in ("exit", "min_seconds"):
             if k in d and not _number(d[k], 0, 10):
                 bad.append(f"{k} must be a number from 0 to 10")
+        items = d.get("items")
+        if items is not None and not (isinstance(items, dict) and _number(items.get("min"), 0, 5) and _number(items.get("max"), 1, 5) and items["min"] <= items["max"]):
+            bad.append('items must look like {"min": 2, "max": 5}, with 5 as the highest')
+        if not isinstance(d.get("end", False), bool) or (d.get("end") and self.type != "title"):
+            bad.append("end must be true or false, and only a title can be an end screen")
         limits = d.get("max_chars", {})
         if not isinstance(limits, dict) or not all(_number(v, 1, 1000) for v in limits.values()):
             bad.append("max_chars must hold numbers")
@@ -120,6 +125,8 @@ class Template:
                     bad.append(f'sound {s["sound"]}: a caption needs "on": "word", "star" or "caption"')
         if any(UNSAFE_HTML.search(x) or _links(x) or "<!--" in x for x in _readings(self.html)):
             bad.append("template.html has a script, comment, link, picture file or other part that packs may not use")
+        if re.search(r"""\bclass\s*=\s*["']?[^"'>]*\bclip(?![\w-])""", self.html):
+            bad.append('template.html may not use the class name "clip", because the renderer uses it')
         if any(UNSAFE_CSS.search(x) or _links(x) for x in _readings(self.css)):
             bad.append("style.css may not use @import, @font-face or url() with a file or web address")
         try:
@@ -151,8 +158,12 @@ class Template:
         return text
 
     def fill(self, values: dict) -> str:
-        out = re.sub(r"\{\{#(\w+)\}\}(.*?)\{\{/\1\}\}", lambda m: m[2] if values.get(m[1]) else "", self.html, flags=re.S)
-        return re.sub(r"\{\{(\w+)\}\}", lambda m: html.escape(str(values.get(m[1], ""))), out).strip()
+        # Every part is filled once, so {{...}} typed by the user stays plain text.
+        parts = re.split(r"\{\{#items\}\}(.*?)\{\{/items\}\}", self.html, flags=re.S)
+        for i, part in enumerate(parts):
+            rows = [{**values, **item} for item in values.get("items", [])] if i % 2 else [values]
+            parts[i] = "".join(_fill(part, row) for row in rows)
+        return "".join(parts).strip()
 
     def size(self, key: str, text: str) -> float:
         """Biggest font size in pixels that keeps the text on one line."""
@@ -161,6 +172,48 @@ class Template:
             return 0
         em = sum(f.get("widths", {}).get(c, 0 if unicodedata.category(c) in ("Mn", "Mc", "Cf") else f.get("default", 0.5)) for c in text)
         return round(min(f["max"], f["width"] / em) if em else f["max"], 1)
+
+
+def _fill(text: str, values: dict) -> str:
+    text = re.sub(r"\{\{#(\w+)\}\}(.*?)\{\{/\1\}\}", lambda m: m[2] if values.get(m[1]) else "", text, flags=re.S)
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: html.escape(str(values.get(m[1], ""))), text)
+
+
+def item_problems(items) -> list[str]:
+    if not isinstance(items, list):
+        return ["items must be a list."]
+    bad = []
+    for i, x in enumerate(items, 1):
+        d = x if isinstance(x, dict) else {"text": x}
+        if not isinstance(d.get("text"), str) or not d["text"].strip("* "):
+            bad.append(f"item {i} needs text.")
+        v = d.get("value")
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float, str)) or _amount(v) is None):
+            bad.append(f'item {i}: value must be a number, or text with a number in it, such as "22%".')
+    return bad
+
+
+def _amount(value) -> float | None:
+    m = re.search(r"-?\d+(\.\d+)?", str(value).replace(",", ""))
+    return max(0.0, float(m[0])) if m else None
+
+
+def rows(items: list) -> list[dict]:
+    """The entries of a list, quiz or chart, ready for {{#items}}."""
+    out = []
+    for i, x in enumerate(items, 1):
+        d = x if isinstance(x, dict) else {"text": x}
+        text = d["text"].strip()
+        star = len(text) > 2 and text[0] == text[-1] == "*"
+        text = text[1:-1].strip() if star else text
+        value = d.get("value")
+        out.append({"item": text, "i": i, "item_lang": script(text), "star": "star" if star else "", "value": "" if value is None else str(value),
+                    "share": 0.0 if value is None else _amount(value)})
+    top = max((r["share"] for r in out), default=0)
+    for r in out:
+        r["number"] = f"{r['share']:.10g}"
+        r["share"] = f"{r['share'] / top if top else 0:.2f}"
+    return out
 
 
 class Pack:

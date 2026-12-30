@@ -69,10 +69,11 @@ def list_packs() -> None:
     found, notes = packs.installed()
     for p in found.values():
         print(f"{p.name} {p.data.get('version', '')} ({p.folder})")
-        for kind in packs.TYPES:
+        for kind in ("caption", "title", "end screen", "transition"):
             for t in p.templates.values():
-                if t.type == kind:
-                    print(f"  {kind:10} {t.ref:24} {t.data.get('about', t.name)}")
+                if ("end screen" if t.data.get("end") else t.type) == kind:
+                    n = t.data.get("items")
+                    print(f"  {kind:10} {t.ref:24} {t.data.get('about', t.name)}" + (f" [{n['min']} to {n['max']} items]" if n else ""))
         for k, v in p.sounds.items():
             print(f"  {'sound':10} {p.id + '/' + k:24} {v.get('name', '')}")
     for n in notes:

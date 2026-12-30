@@ -7,7 +7,7 @@ from difflib import SequenceMatcher
 
 from . import captions as look
 from .media import PotatoError
-from .packs import Library
+from .packs import Library, item_problems
 
 PAD_BEFORE, PAD_AFTER = 0.10, 0.18
 FILLERS = {"um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "hmmm"}
@@ -184,9 +184,20 @@ def check_effects(t: dict, lib: Library) -> list[str]:
     ids = {s["id"] for s in t["segments"]}
     for i, g in enumerate(t.get("graphics", []), 1):
         if "template" in g:
-            if g.get("type") != "title":
-                bad.append(f"Graphic {i}: only a title can use a template.")
-            bad += [f"Graphic {i}: {e}" for e in _missing(lib.template, g["template"], "title")]
+            lost = _missing(lib.template, g["template"], "title")
+            bad += [f"Graphic {i}: {e}" for e in lost]
+            if g.get("type") not in ("title", "end_card"):
+                bad.append(f"Graphic {i}: only a title or end_card can use a template.")
+            elif not lost:
+                data = lib.template(g["template"], "title").data
+                if data.get("end", False) != (g["type"] == "end_card"):
+                    bad.append(f"Graphic {i}: {g['template']} is {'an end screen, so use it with type end_card' if data.get('end') else 'a title, not an end screen'}.")
+                if data.get("items", {}).get("min") and not g.get("items"):
+                    bad.append(f"Graphic {i}: {g['template']} needs \"items\", a list of {data['items']['min']} to {data['items']['max']}.")
+            if g.get("items") is not None:
+                bad += [f"Graphic {i}: {e}" for e in item_problems(g["items"])]
+        if g.get("type") == "end_card" and not _number(g.get("seconds", 2.5), 1.5, 10):
+            bad.append(f"Graphic {i} (end_card): seconds must be a number from 1.5 to 10.")
     for i, x in enumerate(t.get("transitions", []), 1):
         if x.get("after") not in ids:
             bad.append(f'Transition {i}: "after" must be the id of a segment.')

@@ -34,12 +34,19 @@ def title(t: packs.Template, g: dict, uid: str, start: float, length: float, tra
     if length < t.data.get("min_seconds", 0):
         return [], [f"needs at least {t.data['min_seconds']} s but has {length:.1f} s, so it is skipped."], []
     text, sub = str(g["text"]), str(g.get("sub") or "")
+    given, need = g.get("items") or [], t.data.get("items")
+    items = packs.rows(given[:need["max"]]) if need else []
     notes = [f'"{v}" is longer than {t.data["max_chars"][k]} letters. Check that it fits.'
-             for k, v in (("text", text), ("sub", sub)) if packs.letters(v) > t.data.get("max_chars", {}).get(k, 1e9)]
+             for k, v in (("text", text), ("sub", sub), *(("item", r["item"]) for r in items)) if packs.letters(v) > t.data.get("max_chars", {}).get(k, 1e9)]
+    if need and not need["min"] <= len(given) <= need["max"]:
+        notes.append(f"is made for {need['min']} to {need['max']} items but has {len(given)}." + (" The extra ones are left out." if len(given) > need["max"] else ""))
+    if given and not need:
+        notes.append("does not show items, so they are left out.")
     lang = packs.script(text)
     body = t.fill({"text": text, "sub": sub, "lang": lang, "script": lang, "sub_lang": packs.script(sub), "uid": uid,
-                   "text_size": t.size("text", text), "sub_size": t.size("sub", sub)})
-    extra = f"--len:{length:.3f}s;--out:{max(0, length - t.data.get('exit', 0)):.3f}s;--text-len:{max(1, packs.letters(text))};--sub-len:{max(1, packs.letters(sub))}"
+                   "text_size": t.size("text", text), "sub_size": t.size("sub", sub),
+                   "items": items, "item_size": min((t.size("item", r["item"]) for r in items), default=0)})
+    extra = f"--len:{length:.3f}s;--out:{max(0, length - t.data.get('exit', 0)):.3f}s;--text-len:{max(1, packs.letters(text))};--sub-len:{max(1, packs.letters(sub))};--items:{len(items)}"
     clip = f'<div id="{uid}" class="clip full" data-start="{start:.3f}" data-duration="{length:.3f}" data-track-index="{track}">{_wrap(t, body, size, extra)}</div>'
     return [clip], notes, _cues(t, start)
 

@@ -117,7 +117,7 @@ def render(t: dict, folder: Path, out: Path, draft=False, low_memory=False) -> d
     caps, cues = ([], []) if t["style"] == "none" else captions_html(t, duration, size, template)
     out.parent.mkdir(parents=True, exist_ok=True)
     card = graphics.end_card(t)
-    total = duration + (graphics.END_CARD_SECONDS if card else 0)
+    total = duration + graphics.end_seconds(t, lib)
     extras, warnings, more = graphics.build(t, duration, total, size, lib)
     moves, notes, sweeps = effects.transitions(t, duration, total, size, lib)
     cues, warnings = cues + more + sweeps, warnings + notes

@@ -90,6 +90,8 @@ When the user asks to change how captions look, use this command. It keeps every
 
 - **Caption style from a pack:** put its name in `style`, or use `--style`. `size`, `position`, `words` and `uppercase` still work. The pack decides the font and colours.
 - **Title from a pack:** add `template` to a `title`. End one title before the next begins.
+- **Lists, quizzes and charts:** titles marked with a number of items need `"items": ["Python", "*JavaScript*", {"text": "Rust", "value": "22%"}]`. Stars mark the right answer or the key line. Use only facts and numbers the speaker says or the user gives you. Give the viewer time to read: about 1 second per item, plus 1.
+- **End screen from a pack:** `{"type": "end_card", "template": "my-pack/end", "text": "Follow for more", "sub": "@handle", "seconds": 4}`.
 - **Transition:** `after` is the id of the kept segment before it. The clips do not move; the transition covers the join. Use one where the topic changes, about one every 10 seconds at most, and not on every silence that was cut.
 - **Sound:** `at` is seconds in the original video. Titles, transitions and pack captions already bring their own sounds, so add extra ones only for a point worth marking.
 - `sound_volume` changes all effects together, 0 to 2. The voice must stay easy to hear.

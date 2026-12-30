@@ -155,3 +155,64 @@ def test_effects_land_at_the_right_time_and_reach_the_video(tmp_path):
         run([tool("ffmpeg"), "-v", "error", "-y", "-i", out, "-vn", "-f", "f32le", "-ac", 1, "-ar", 48000, tmp_path / "heard"])
         y = np.abs(np.fromfile(tmp_path / "heard", dtype=np.float32))
         assert abs(int(np.argmax(y > 0.05)) / 48000 - 1.0) < 0.03
+
+
+def add_list(pack, id="quiz", **more):
+    d = pack / "templates" / id
+    d.mkdir()
+    (d / "template.json").write_text(json.dumps({"type": "title", "items": {"min": 2, "max": 3}, "max_chars": {"item": 6},
+                                                 "fit": {"item": {"max": 50, "width": 100, "default": 0.5}}, **more}))
+    (d / "template.html").write_text('<h1>{{text}}</h1>{{#items}}<p class="{{item_lang}} {{star}}" style="--v:{{share}};font-size:{{item_size}}px">{{i}} {{item}}{{#value}}<b>{{value}}</b>{{/value}}</p>{{/items}}')
+    (d / "style.css").write_text("p{color:red}")
+
+
+def test_items_repeat_with_values_and_a_marked_one(pack):
+    add_list(pack)
+    t = packs.Pack(pack).templates["quiz"]
+    assert t.problems() == []
+    clip, notes, _ = effects.title(t, {"text": "{{i}} & co", "items": [{"text": "*सही*", "value": "₹1,500"}, {"text": "{{text}}", "value": 750}, "<c>", "d"]}, "g0", 0, 4, 10, SIZE)
+    assert "<h1>{{i}} &amp; co</h1>" in clip[0]  # typed braces stay as they are
+    assert '<p class="hi star" style="--v:1.00;font-size:25.0px">1 सही<b>₹1,500</b></p>' in clip[0]
+    assert "--v:0.50" in clip[0] and "2 {{text}}<b>750</b>" in clip[0] and "3 &lt;c&gt;</p>" in clip[0] and "4 d" not in clip[0]
+    assert "--items:3" in clip[0] and any("left out" in n for n in notes) and any("longer than 6" in n for n in notes)
+
+
+def test_number_is_taken_out_of_the_value():
+    values = ["41%", "₹1,500", None, -3, 2.5, 1234567]
+    assert [r["number"] for r in packs.rows([{"text": "a", "value": v} for v in values])] == ["41", "1500", "0", "0", "2.5", "1234567"]
+
+
+def test_wrong_items_are_explained(pack):
+    add_list(pack)
+    packs.add(pack)
+    t = three_parts()
+    g = {"type": "title", "template": "shop/quiz", "start": 1, "end": 3, "text": "x"}
+    for items, count in [(None, 1), ([], 1), ("ab", 1), ([{"text": "a", "value": "many"}, 5], 2), (["a", {"text": "b", "value": 0}], 0)]:
+        t["graphics"] = [{**g, "items": items}]
+        assert len(check(t)) == count, items
+
+
+def test_end_screen_from_a_pack(pack):
+    from potatocut import graphics
+    add_list(pack, "finish", end=True, min_seconds=4, sounds=[{"sound": "a", "at": 0.5}])
+    packs.add(pack)
+    t, lib = three_parts(), packs.Library()
+    t["graphics"] = [{"type": "end_card", "template": "shop/finish", "text": "Bye", "items": ["a", "b"]}]
+    assert check(t) == [] and graphics.end_seconds(t, lib) == 4
+    out, _, cues = graphics.build(t, 6, 10, SIZE, lib)
+    assert 'data-start="6.000" data-duration="4.000"' in out[0] and "t-shop-finish" in out[0] and cues[0][0] == 6.5
+    t["graphics"][0].update(type="title", start=1, end=3)
+    assert "end screen" in check(t)[0]
+    t["graphics"] = [{"type": "end_card", "text": "Bye", "seconds": 60}]
+    assert len(check(t)) == 1
+
+
+def test_our_own_css_cannot_reach_into_a_pack(tmp_path):
+    """A pack may use names such as bar or title for its own parts."""
+    import re
+    from potatocut import captions, graphics
+    css = graphics.css(*SIZE) + captions.css(three_parts(), *SIZE, tmp_path)
+    css = re.sub(r"@keyframes [^{]+\{(?:[^{}]*\{[^{}]*\})*\}|@font-face\{[^}]*\}", "", css)
+    names = [x.strip() for x in re.findall(r"([^{}]+)\{", css)]
+    assert len(names) > 30
+    assert [n for n in names if not n.startswith((".clip.", ".cap.pop ", ".cap.highlight ", "#stage"))] == []
