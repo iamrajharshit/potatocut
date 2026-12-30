@@ -15,8 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2022, name: windows-x64, exe: zonos3-server.exe }
-          - { os: ubuntu-22.04, name: linux-x64, exe: zonos3-server }
+          # Microsoft's own compiler makes a program that is over 100 times too slow here, so Windows uses Clang.
+          - { os: windows-2022, name: windows-x64, exe: zonos3-server.exe, extra: "-T ClangCL -DGGML_OPENMP=OFF" }
+          - { os: windows-2022, name: windows-x64-msvc-openmp, exe: zonos3-server.exe, extra: "-DGGML_OPENMP=ON" }
+          - { os: ubuntu-22.04, name: linux-x64, exe: zonos3-server, extra: "-DGGML_OPENMP=OFF" }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -32,7 +34,7 @@ jobs:
         run: |
           cd src/servers/ggml
           # No instructions newer than 2013 (AVX2), so it runs on older PCs too.
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_OPENMP=OFF -DBUILD_SHARED_LIBS=OFF
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON ${{ matrix.extra }} -DBUILD_SHARED_LIBS=OFF
           cmake --build build --config Release --target zonos3-server -j 4
       - name: Pack
         run: |
@@ -41,6 +43,7 @@ jobs:
           cp src/LICENSE src/NOTICE out/
           cp -r src/third_party/licenses out/licenses
       - name: Try it
+        timeout-minutes: 12
         run: |
           B=https://huggingface.co/Zyphra/ZONOS3-Mini/resolve/8843977b1f3340c2bd8d7082692809ad5189e33c/gguf
           mkdir -p m/voices/Hindi && cd m
@@ -50,7 +53,8 @@ jobs:
           cat log.txt
           ID=$(grep -o 'default_[0-9a-f]*' s.json | head -1)
           printf '{"text":"राजा ने पर्वत को देखा।","language":"hi","stream":false,"format":"wav","seed":1,"speaker_embedding_id":"%s","controls":{"expressive.expressive":1}}' "$ID" > body.json
-          curl -sf http://127.0.0.1:1919/v2/generate -H 'Content-Type: application/json' -d @body.json -o ../out/test.wav
+          # Too slow is a failure: this line takes a few seconds on a good build.
+          time curl -sf --max-time 120 http://127.0.0.1:1919/v2/generate -H 'Content-Type: application/json' -d @body.json -o ../out/test.wav
           ls -l ../out/test.wav && test "$(wc -c < ../out/test.wav)" -gt 60000
       - uses: actions/upload-artifact@v4
         if: always()
