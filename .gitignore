@@ -1,0 +1,15 @@
+node_modules/
+.venv/
+__pycache__/
+.hyperframes/
+.env
+# personal footage, models and renders stay on your PC
+raw/
+renders/
+models/
+cache/
+*.mp4
+*.mov
+*.mkv
+*.wav
+!templates/**/*.mp4
