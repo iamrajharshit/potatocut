@@ -15,9 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Microsoft's own compiler makes a program that is over 100 times too slow here, so Windows uses Clang.
-          - { os: windows-2022, name: windows-x64, exe: zonos3-server.exe, extra: "-T ClangCL -DGGML_OPENMP=OFF" }
-          - { os: windows-2022, name: windows-x64-msvc-openmp, exe: zonos3-server.exe, extra: "-DGGML_OPENMP=ON" }
+          # Without OpenMP the Windows program is over 100 times slower: its threads wait for each other.
+          - { os: windows-2022, name: windows-x64, exe: zonos3-server.exe, extra: "-DGGML_OPENMP=ON" }
           - { os: ubuntu-22.04, name: linux-x64, exe: zonos3-server, extra: "-DGGML_OPENMP=OFF" }
     runs-on: ${{ matrix.os }}
     defaults:
@@ -42,6 +41,8 @@ jobs:
           cp "$(find src/servers/ggml/build -name '${{ matrix.exe }}' | head -1)" out/
           cp src/LICENSE src/NOTICE out/
           cp -r src/third_party/licenses out/licenses
+          # Microsoft's runtime files, which it allows programs to bring along. Some PCs do not have them.
+          if [ "$RUNNER_OS" = Windows ]; then for f in vcomp140 msvcp140 vcruntime140 vcruntime140_1; do cp "/c/Windows/System32/$f.dll" out/; done; fi
       - name: Try it
         timeout-minutes: 12
         run: |
