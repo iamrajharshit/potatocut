@@ -15,7 +15,7 @@ Made for **Hindi, English and Hinglish** creators first.
 - Lets you change the caption font, size, colours, outline, background, position and number of words. Eight Hindi and English fonts are included, or use your own
 - Adds graphics: title, name tag, numbered points, counting number, label, progress bar and end card
 - Adds transitions between parts and sound effects. Three transitions and four sounds are included
-- Loads template packs: folders of extra captions, titles, transitions and sounds
+- Loads template packs: folders of extra captions, titles, lists, quizzes, charts, end screens, transitions and sounds
 - Keeps the original shape or crops to a 1080x1920 reel
 - Writes a plain edit plan (`timeline.json`) that you or Claude can change before rendering
 - Has a low-memory mode for 8 GB PCs
