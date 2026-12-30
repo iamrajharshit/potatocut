@@ -69,13 +69,13 @@ def list_packs() -> None:
     found, notes = packs.installed()
     for p in found.values():
         print(f"{p.name} {p.data.get('version', '')} ({p.folder})")
-        for kind in ("caption", "title", "end screen", "transition"):
+        for kind in ("caption", "title", "end screen", "transition", "scene", "figure", "layer"):
             for t in p.templates.values():
                 if ("end screen" if t.data.get("end") else t.type) == kind:
                     n = t.data.get("items")
-                    print(f"  {kind:10} {t.ref:24} {t.data.get('about', t.name)}" + (f" [{n['min']} to {n['max']} items]" if n else ""))
+                    print(f"  {kind:10} {t.ref:24} {t.data.get('about', t.name)}" + (f" [{n['min']} to {n['max']} items]" if n else "") + (f" [poses: {', '.join(t.data['poses'])}]" if kind == "figure" else ""))
         for k, v in p.sounds.items():
-            print(f"  {'sound':10} {p.id + '/' + k:24} {v.get('name', '')}")
+            print(f"  {'music' if v.get('kind') == 'music' else 'sound':10} {p.id + '/' + k:24} {v.get('name', '')}")
     for n in notes:
         print(f"Note: {n}")
     print("To install a pack: potatocut packs add FILE.zip")
@@ -142,7 +142,13 @@ def make_plan(a) -> Path:
 def do_render(folder: Path, a) -> None:
     from .render import contact_sheet, render
 
-    t = load(folder / "timeline.json")
+    if (folder / "story.json").is_file():
+        from . import story
+        t = story.build(folder, not a.draft)
+        for n in story.advice(story.read(folder), folder):
+            print(f"Note: {n}")
+    else:
+        t = load(folder / "timeline.json")
     out = a.output or folder / ("draft.mp4" if a.draft else "final.mp4")
     if out.resolve() == Path(t["source"]).resolve():
         raise PotatoError("The output would overwrite your original video. Choose another name.")
@@ -152,6 +158,45 @@ def do_render(folder: Path, a) -> None:
         print(f"Note: {w}")
     contact_sheet(out, folder / "review.jpg")
     print(f"Done: {r['output']} ({r['duration']:.1f} s, {r['captions']} captions, {r['graphics']} graphics, {r['transitions']} transitions, {r['sounds']} sounds)\nReview sheet: {folder / 'review.jpg'}")
+
+
+def do_story(a) -> None:
+    from . import story, voice
+
+    if a.action == "voices":
+        for k in voice.VOICES:
+            print(k)
+        print("Your own recording sounds better than any of these. See docs/story.md.")
+        return
+    if not a.target:
+        raise PotatoError('Give a title for "new", or the story\'s folder for the rest.')
+    if a.action == "new":
+        folder = project(Path(re.sub(r"[./\\]", " ", a.target)), a.work)
+        if (folder / "story.json").exists():
+            raise PotatoError(f"{folder / 'story.json'} already exists. Choose another title.")
+        (folder / "pictures").mkdir(parents=True, exist_ok=True)
+        save(folder / "story.json", story.new(a.target, a.lang, a.format))
+        print(f"Story file: {folder / 'story.json'}")
+        return
+    folder = Path(a.target)
+    s = story.read(folder)
+    if a.action == "check":
+        bad = story.check(s, folder)
+        if bad:
+            raise PotatoError("- " + "\n- ".join(bad))
+        for n in story.advice(s, folder):
+            print(f"Note: {n}")
+        print(f"The story is fine: {len(s['scenes'])} scenes, about {sum(map(story.seconds, s['scenes'])):.0f} s.")
+    elif a.action == "pictures":
+        gone = story.missing(s, folder)
+        for x in gone:
+            print(f"Scene {x['id']}: save as {x.get('picture') or 'pictures/' + str(x['id']) + '.png'}\n  {x.get('prompt') or 'No prompt written yet.'}")
+        print(f"{len(gone)} of {len(s['scenes'])} pictures missing." if gone else "Every scene has a picture.")
+    else:
+        t = story.build(folder, False)
+        for x in t["segments"]:
+            print(f"  scene {x['id']}: {x['start']:.1f}-{x['end']:.1f} s")
+        print(f"Narration: {t['source']} ({t['video']['duration']:.1f} s)")
 
 
 def doctor(_) -> None:
@@ -221,6 +266,12 @@ def main(argv=None) -> None:
     pk = sub.add_parser("packs", help="list, install or check template packs")
     pk.add_argument("action", nargs="?", choices=["add", "check"])
     pk.add_argument("path", nargs="?", type=Path)
+    so = sub.add_parser("story", help="make a narrated video from a script and pictures")
+    so.add_argument("action", choices=["new", "check", "voice", "pictures", "voices"], help="new: start one. check: find mistakes. voice: make only the narration. pictures: list the ones still needed. voices: list computer voices")
+    so.add_argument("target", nargs="?", help="a title for new, otherwise the story's folder")
+    so.add_argument("--lang", choices=["hi", "en", "hinglish"], default="hi")
+    so.add_argument("--format", choices=["reel", "wide", "square"], default="reel")
+    so.add_argument("--work", type=Path, default=Path("projects"), help="where project folders go")
     sub.add_parser("edit", parents=[planning, look, rendering, where], help="plan and render in one go")
     a = p.parse_args(argv)
     try:
@@ -230,6 +281,8 @@ def main(argv=None) -> None:
             list_fonts()
         elif a.cmd == "packs":
             manage_packs(a)
+        elif a.cmd == "story":
+            do_story(a)
         elif a.cmd == "style":
             restyle(a)
         elif a.cmd == "plan":

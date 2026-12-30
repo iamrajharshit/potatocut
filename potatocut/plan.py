@@ -4,6 +4,7 @@ All times in the timeline are seconds in the ORIGINAL video, so any part can be 
 """
 import re
 from difflib import SequenceMatcher
+from pathlib import Path
 
 from . import captions as look
 from .media import PotatoError
@@ -208,6 +209,12 @@ def check_effects(t: dict, lib: Library) -> list[str]:
         if not _number(x.get("volume", 1), 0, 2):
             bad.append(f"Sound {i}: volume must be a number from 0 to 2.")
         bad += [f"Sound {i}: {e}" for e in _missing(lib.sound, x.get("sound"))]
+    m = t.get("music")
+    if m is not None:
+        if not isinstance(m, dict) or not m.get("file") or not _number(m.get("volume", 0.35), 0, 2):
+            bad.append('music must look like {"file": "song.mp3", "volume": 0.35}.')
+        elif not Path(str(m["file"])).is_file():
+            bad += [f"music: {e}" for e in (_missing(lib.sound, m["file"]) if re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]+", str(m["file"])) else [f"{m['file']} was not found."])]
     if not _number(t.get("sound_volume", 0.5), 0, 2):
         bad.append("sound_volume must be a number from 0 to 2.")
     if t.get("caption_sounds", "all") not in ("all", "star", "none"):

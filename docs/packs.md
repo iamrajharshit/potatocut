@@ -1,6 +1,6 @@
 # Template packs
 
-A pack is a folder of caption styles, titles, transitions and sounds. It holds only HTML, CSS, fonts and audio. Packs cannot run scripts or load anything from the internet, and PotatoCut refuses ones that try.
+A pack is a folder of caption styles, titles, transitions, sounds, and places and characters for stories. It holds only HTML, CSS, fonts and audio. Packs cannot run scripts or load anything from the internet, and PotatoCut refuses ones that try.
 
 ```
 my-pack/
@@ -40,7 +40,7 @@ A font is used in CSS as `"<pack-id> <name>"`, for example `font-family: "my-pac
 
 | Key | For | Meaning |
 | --- | --- | --- |
-| `type` | all | `caption`, `title` or `transition` |
+| `type` | all | `caption`, `title`, `transition`, `scene`, `layer` or `figure` |
 | `name`, `about` | all | shown by `potatocut packs` |
 | `sounds` | all | played with the template. `at` is seconds from its start |
 | `exit` | title | length of the leaving animation, in seconds |
@@ -50,6 +50,12 @@ A font is used in CSS as `"<pack-id> <name>"`, for example `font-family: "my-pac
 | `end` | title | `true` for an end screen: opaque, full frame, shown after the video |
 | `fit` | title | shrinks long text to one line, see below |
 | `seconds`, `cut` | transition | total length, and the moment inside it when the screen is fully covered |
+
+| `ground` | scene | optional: highest and lowest place for feet, in percent from the top, such as `[58, 66]` |
+| `frame` | layer | `true` for a border. A scene can have only one |
+| `box` | figure | its width and height in pixels, such as `[400, 560]`, with the feet at the bottom centre |
+| `poses` | figure | names such as `["stand", "pray"]`. The first is used when none is asked for |
+| `colors` | figure | colours the user may change: `{"cloth": "#c0392b"}` gives `--cloth` in CSS |
 
 `fit` gives the biggest size in pixels, the space in pixels, and how wide letters are in em. Letters missing from `widths` use `default`; Hindi vowel signs missing from it count as 0. The result is `{{text_size}}`, a number of pixels.
 
@@ -101,6 +107,16 @@ An end screen lasts 2.5 seconds unless `min_seconds` or the user asks for more.
 ```
 
 `v0` to `v3` repeat across words. `star` is on words the user marked like `*this*`. `--d` is when the word is spoken and `--l` how long until the next one.
+
+## Places, layers and characters
+
+These are for [story mode](story.md). They stay on screen for any length of time, so use endless CSS animations, with negative delays so the first frame is already full. Move only `transform` and `opacity`, and at most about 40 parts, or cheap PCs become slow.
+
+- **scene:** an opaque picture of a place, with no people. PotatoCut moves the camera by up to 13%, so keep important things 8% from the edges.
+- **layer:** clear, over the picture and under titles and captions: rain, petals, a border. PotatoCut fades it in and out.
+- **figure:** a character or thing, facing right. The wrapper has the class `pose-<name>`, so show each pose with CSS: `&.pose-pray .praying { display: inline }`. `{{pose}}` has the name.
+
+Sounds of a scene or layer repeat for as long as it is shown. In `pack.json`, `"loop": true` says the end of a sound runs into its start without a gap, and `"kind": "music"` marks music. Use `.wav` or `.ogg` for loops, because `.mp3` adds a gap.
 
 ## Size and position
 

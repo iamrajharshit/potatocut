@@ -20,10 +20,10 @@ def canvas(size: tuple[int, int]) -> tuple[float, float, float]:
     return w / s, h / s, s
 
 
-def _wrap(t: packs.Template, inside: str, size: tuple[int, int], extra: str = "", box: str | None = None) -> str:
+def _wrap(t: packs.Template, inside: str, size: tuple[int, int], extra: str = "", box: str | None = None, name: str = "") -> str:
     w, h, s = canvas(size)
     box = box or f"left:0;top:0;width:{w:.2f}px;height:{h:.2f}px;transform-origin:0 0;transform:scale({s:.5f})"
-    return f'<div class="{t.css_class}{" wide" if w > h else ""}" style="position:absolute;{box};--w:{w:.0f}px;--h:{h:.0f}px;{extra}">{inside}</div>'
+    return f'<div class="{t.css_class}{" wide" if w > h else ""}{name}" style="position:absolute;{box};--w:{w:.0f}px;--h:{h:.0f}px;{extra}">{inside}</div>'
 
 
 def _cues(t: packs.Template, start: float, on: str | None = None) -> list[tuple]:
@@ -107,19 +107,68 @@ def css(t: dict, size, used: list[packs.Template], fonts: Path) -> str:
             + "\n".join(x.scoped_css() for x in {x.ref: x for x in used}.values()))
 
 
-def mix(cues: list[tuple], total: float, out: Path, lib: packs.Library) -> bool:
-    """Write all sound effects as one raw stereo track. False when there is nothing to hear."""
+def _sound(file: Path, out: Path, longest: float) -> np.ndarray:
+    raw = out.with_suffix(".one")
+    run([tool("ffmpeg"), "-v", "error", "-y", "-i", file, "-vn", "-t", longest, "-ac", "2", "-ar", RATE, "-f", "f32le", raw])
+    x = np.fromfile(raw, dtype=np.float32).reshape(-1, 2)
+    raw.unlink()
+    return x
+
+
+def _repeat(x: np.ndarray, n: int, seamless: bool) -> np.ndarray:
+    """At least n samples of a sound. A file that is not made to loop gets a 2 second crossfade at each repeat."""
+    if len(x) >= n or not len(x):
+        return x[:n]
+    if not seamless:
+        k = min(2 * RATE, len(x) // 3)
+        up = np.sqrt(np.linspace(0, 1, k, dtype=np.float32))[:, None]
+        join = x[-k:] * up[::-1] + x[:k] * up
+        turn = np.concatenate([join, x[k:-k]])
+        return np.concatenate([x[:-k], *[turn] * -(-n // len(turn))])[:n]
+    return np.tile(x, (-(-n // len(x)), 1))[:n]
+
+
+def quieter(voice: Path, n: int, out: Path, low=0.35) -> np.ndarray:
+    """Volume of the music at every sample: lower while someone speaks. Short pauses stay low, so it does not pump."""
+    x = np.abs(_sound(voice, out, n / RATE)).max(1)
+    step = RATE // 20
+    x = np.pad(x, (0, -len(x) % step)).reshape(-1, step).max(1)
+    talk = x > 0.03 * max(x.max(initial=0), 1e-6)
+    hold = 24  # 1.2 s
+    near = np.convolve(talk, np.ones(hold), "full")[:len(talk)] + np.convolve(talk[::-1], np.ones(6), "full")[:len(talk)][::-1] > 0
+    level = np.where(near, low, 1.0)
+    level = np.convolve(np.pad(level, 6, "edge"), np.ones(13) / 13, "valid")
+    return np.interp(np.arange(n) / step, np.arange(len(level)) + 0.5, level).astype(np.float32)[:, None]
+
+
+def mix(cues: list[tuple], total: float, out: Path, lib: packs.Library, beds: list[tuple] = (), voice: Path | None = None, hush: list[tuple] = ()) -> bool:
+    """Write sound effects, music and ambience as one raw stereo track. False when there is nothing to hear.
+
+    beds: (pack sound or file, start, end, volume, is music). hush: (start, end) where music and ambience stop."""
     cues = [c for c in cues if c[2] > 0 and 0 <= c[0] < total]
-    if not cues:
+    beds = [b for b in beds if b[3] > 0 and b[2] > b[1]]
+    if not cues and not beds:
         return False
     track = np.zeros((round(total * RATE), 2), dtype=np.float32)
+    for ref, a, b, volume, music in beds:
+        ours = not Path(ref).is_file()
+        i, n = round(a * RATE), min(round((b - a) * RATE), len(track) - round(a * RATE))
+        x = _repeat(_sound(lib.sound(ref) if ours else Path(ref), out, b - a), n, ours and lib.loops(ref))
+        if music:  # songs come at very different volumes, so bring them all to one level first
+            x = x * (0.16 / max(1e-4, float(np.sqrt(np.mean(x ** 2)))))
+            if voice:
+                x[:] *= quieter(voice, len(track), out)[i:i + len(x)]
+        x = x * volume
+        for k, edge in ((min(len(x) // 2, RATE // 2), 1), (min(len(x) // 2, RATE * 2 if music else RATE // 2), -1)):
+            x[::edge][:k] *= np.linspace(0, 1, k, dtype=np.float32)[:, None]
+        track[i:i + len(x)] += x
+    for a, b in hush:  # a planned silence before an important line
+        t = np.arange(round(max(0, a - 0.25) * RATE), min(len(track), round((b + 0.4) * RATE)))
+        track[t] *= np.clip(np.maximum((a - t / RATE) / 0.25, (t / RATE - b) / 0.4), 0, 1).astype(np.float32)[:, None]
     loaded = {}
     for at, ref, volume in cues:
         if ref not in loaded:
-            raw = out.with_suffix(".one")
-            run([tool("ffmpeg"), "-v", "error", "-y", "-i", lib.sound(ref), "-vn", "-t", "30", "-ac", "2", "-ar", RATE, "-f", "f32le", raw])
-            loaded[ref] = np.fromfile(raw, dtype=np.float32).reshape(-1, 2)
-            raw.unlink()
+            loaded[ref] = _sound(lib.sound(ref), out, 30)
         i = round(at * RATE)
         sound = loaded[ref][: len(track) - i]
         track[i:i + len(sound)] += sound * volume

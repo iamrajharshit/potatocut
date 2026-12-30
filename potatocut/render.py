@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 from .media import PotatoError, probe, run, tool
-from . import captions, effects, graphics
+from . import captions, effects, graphics, scenes
 from .packs import Library
 from .plan import check, on_output, output_duration
 
@@ -64,7 +64,7 @@ CSS = """
 @font-face{font-family:"PotatoCut";src:url(fonts/Poppins-ExtraBold.ttf)}
 *{box-sizing:border-box}html,body{margin:0;background:#000}
 #stage{position:relative;width:%(w)dpx;height:%(h)dpx;overflow:hidden;font-family:"PotatoCut",sans-serif}
-video{position:absolute;inset:0;width:100%%;height:100%%}
+#v{position:absolute;inset:0;width:100%%;height:100%%}
 """
 
 
@@ -110,9 +110,14 @@ def render(t: dict, folder: Path, out: Path, draft=False, low_memory=False) -> d
     comp = folder / "composition"
     shutil.rmtree(comp, ignore_errors=True)
     (comp / "fonts").mkdir(parents=True)
-    base = comp / "cut.mp4"
-    cut(t, source, base, size, fps)
-    duration = min(output_duration(t), probe(base)["duration"])
+    story = "scenes" in t
+    if story:
+        base, duration = comp / "voice.m4a", output_duration(t)
+        run([tool("ffmpeg"), "-v", "error", "-y", "-i", source, "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000", "-c:a", "aac", "-b:a", "192k", base])
+    else:
+        base = comp / "cut.mp4"
+        cut(t, source, base, size, fps)
+        duration = min(output_duration(t), probe(base)["duration"])
     template = lib.template(t["style"], "caption") if "/" in t["style"] else None
     caps, cues = ([], []) if t["style"] == "none" else captions_html(t, duration, size, template)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -129,15 +134,20 @@ def render(t: dict, folder: Path, out: Path, draft=False, low_memory=False) -> d
             warnings.append(f"Sound {i} ({s['sound']}) is in a part that was cut, so it is not played.")
     loud = t.get("sound_volume", 0.5)
     track = comp / "effects.f32"
-    has_effects = effects.mix([(at, ref, v * loud) for at, ref, v in cues], total, track, lib)
+    under, shown, ambience = scenes.build(t, comp, size, fps, lib) if story else ([], [], [])
+    beds = [(ref, a, b, v * loud, False) for ref, a, b, v in ambience]
+    if t.get("music"):
+        beds.append((t["music"]["file"], 0, total, t["music"].get("volume", 0.35), True))
+    voice = base if t["video"]["has_audio"] else None
+    has_effects = effects.mix([(at, ref, v * loud) for at, ref, v in cues], total, track, lib, beds, voice, (t.get("music") or {}).get("hush", []))
     picture = base
-    if caps or extras or moves:
+    if story or caps or extras or moves:
         picture = comp / "silent.mp4"
-        used = [template] if template else []
+        used = shown + ([template] if template else [])
         used += [lib.template(g["template"], "title") for g in t.get("graphics", []) if g.get("template")]
         used += [lib.template(x["template"], "transition") for x in t.get("transitions", [])]
-        draw(t, comp, picture, caps + extras + moves, used, duration, total, size, fps, draft, low_memory)
-    join(picture, base if t["video"]["has_audio"] else None, track if has_effects else None, total, bool(card), out)
+        draw(t, comp, picture, under + caps + extras + moves, used, duration, total, size, fps, draft, low_memory)
+    join(picture, voice, track if has_effects else None, total, bool(card), out)
     return {"output": str(out), "duration": duration, "captions": len(caps), "graphics": len(extras), "transitions": len(moves),
             "sounds": len(cues) if has_effects else 0, "warnings": warnings}
 
@@ -147,12 +157,13 @@ def draw(t: dict, comp: Path, out: Path, clips: list[str], used: list, duration:
     for f in ("Poppins-ExtraBold.ttf", "Poppins-Medium.ttf", "Poppins-OFL.txt"):
         shutil.copyfile(captions.ASSETS / f, comp / "fonts" / f)
     css = CSS % {"w": w, "h": h} + captions.css(t, w, h, comp / "fonts") + graphics.css(w, h)
+    css += scenes.CSS if "scenes" in t else ""
     if used:
         css += effects.css(t, size, used, comp / "fonts")
     (comp / "index.html").write_text(
         f'<!doctype html><html lang="{html.escape(str(t["language"]))}"><head><meta charset="utf-8"><title>PotatoCut</title><style>{css}</style></head><body>\n'
         f'<div id="stage" data-composition-id="potatocut" data-start="0" data-duration="{total:.3f}" data-width="{w}" data-height="{h}" data-fps="{fps}" data-no-timeline>\n'
-        f'<video id="v" class="clip" data-start="0" data-duration="{duration:.3f}" data-track-index="0" src="cut.mp4" muted playsinline></video>\n'
+        + ("" if "scenes" in t else f'<video id="v" class="clip" data-start="0" data-duration="{duration:.3f}" data-track-index="0" src="cut.mp4" muted playsinline></video>\n')
         + "\n".join(clips) + "\n</div></body></html>\n", encoding="utf-8")
     cmd = [tool("npx"), "-y", HYPERFRAMES, "render", comp, "-o", out, "--quiet", "--quality", "draft" if draft else "looks"]
     cmd += ["--low-memory-mode"] if low_memory else ["--workers", "2"]

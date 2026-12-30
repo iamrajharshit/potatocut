@@ -15,7 +15,7 @@ from pathlib import Path
 from .media import PotatoError
 
 BUILT_IN = Path(__file__).parent / "packs"
-TYPES = ("caption", "title", "transition")
+TYPES = ("caption", "title", "transition", "scene", "layer", "figure")
 ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 AUDIO = (".wav", ".mp3", ".ogg", ".m4a")
 FONTS = (".ttf", ".otf", ".woff", ".woff2")
@@ -105,6 +105,19 @@ class Template:
             bad.append('items must look like {"min": 2, "max": 5}, with 5 as the highest')
         if not isinstance(d.get("end", False), bool) or (d.get("end") and self.type != "title"):
             bad.append("end must be true or false, and only a title can be an end screen")
+        if self.type == "figure":
+            box, poses, colors = d.get("box"), d.get("poses"), d.get("colors", {})
+            if not (isinstance(box, list) and len(box) == 2 and all(_number(n, 10, 4000) for n in box)):
+                bad.append("box must be the width and height in pixels, such as [400, 560]")
+            if not (isinstance(poses, list) and poses and all(isinstance(x, str) and ID.fullmatch(x) for x in poses)):
+                bad.append('poses must be a list of names, such as ["stand", "pray"]')
+            if not (isinstance(colors, dict) and all(ID.fullmatch(k) and re.fullmatch(r"#[0-9a-fA-F]{6}", str(v)) for k, v in colors.items())):
+                bad.append('colors must look like {"cloth": "#c0392b"}')
+        ground = d.get("ground")
+        if ground is not None and not (self.type == "scene" and isinstance(ground, list) and len(ground) == 2 and all(_number(n, 0, 100) for n in ground)):
+            bad.append("ground is for a scene, and must be two percentages from the top, such as [58, 66]")
+        if not isinstance(d.get("frame", False), bool) or (d.get("frame") and self.type != "layer"):
+            bad.append("frame must be true or false, and only a layer can be a frame")
         limits = d.get("max_chars", {})
         if not isinstance(limits, dict) or not all(_number(v, 1, 1000) for v in limits.values()):
             bad.append("max_chars must hold numbers")
@@ -250,6 +263,8 @@ class Pack:
                     bad.append(f"pack.json: {kind} name {k!r} has letters that are not allowed.")
                 if not f or f.suffix.lower() not in ends:
                     bad.append(f"pack.json: the file of {kind} {k!r} is missing, or is not {', '.join(ends)}.")
+                if kind == "sound" and isinstance(v, dict) and (not isinstance(v.get("loop", False), bool) or v.get("kind", "effect") not in ("effect", "music")):
+                    bad.append(f'pack.json: sound {k!r}: loop must be true or false, and kind "effect" or "music".')
                 if kind == "font" and isinstance(v, dict) and not re.fullmatch(r"\d{1,4}( \d{1,4})?", str(v.get("weight", "400"))):
                     bad.append(f'pack.json: weight of font {k!r} must look like "700" or "300 700".')
         for p in self.folder.rglob("*"):
@@ -322,6 +337,11 @@ class Library:
     def sound(self, ref) -> Path:
         p, name = self._find(ref, "sound", lambda p: list(p.sounds))
         return p.file(p.sounds[name])
+
+    def loops(self, ref) -> bool:
+        """True when the end of a sound runs into its start without a gap."""
+        p, name = self._find(ref, "sound", lambda p: list(p.sounds))
+        return p.sounds[name].get("loop", False)
 
 
 def add(source: Path) -> tuple[Pack, bool]:

@@ -2,13 +2,14 @@
   "format": 1,
   "id": "basic",
   "name": "Basic (built in)",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "Apache-2.0",
   "fonts": {},
   "sounds": {
     "whoosh": {"file": "sounds/whoosh.wav", "name": "Fast air sweep"},
     "pop": {"file": "sounds/pop.wav", "name": "Soft pop"},
     "click": {"file": "sounds/click.wav", "name": "Button click"},
-    "ding": {"file": "sounds/ding.wav", "name": "Small bell"}
+    "ding": {"file": "sounds/ding.wav", "name": "Small bell"},
+    "tanpura": {"file": "sounds/tanpura.wav", "name": "Calm tanpura drone", "loop": true, "kind": "music"}
   }
 }

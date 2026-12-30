@@ -24,7 +24,7 @@ $node = [version]((node --version).TrimStart("v"))
 if ($node -lt [version]"22.19.0") { throw "Node $node is too old. Run: winget upgrade OpenJS.NodeJS.LTS" }
 
 if (-not (Test-Path .venv)) { uv venv --python 3.13; if ($LASTEXITCODE -ne 0) { throw "Could not create the Python environment" } }
-uv pip install --python .venv\Scripts\python.exe -e .
+uv pip install --python .venv\Scripts\python.exe -e ".[voice]"
 if ($LASTEXITCODE -ne 0) { throw "Could not install PotatoCut" }
 
 .venv\Scripts\potatocut doctor

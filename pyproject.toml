@@ -1,6 +1,6 @@
 [project]
 name = "potatocut"
-version = "0.5.0"
+version = "0.6.0"
 description = "Free, open-source AI video editor that runs even on your potato PC"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -9,6 +9,7 @@ dependencies = ["faster-whisper>=1.2.1,<2", "numpy"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+voice = ["kokoro-onnx>=0.7,<0.8"]
 
 [project.scripts]
 potatocut = "potatocut.cli:main"

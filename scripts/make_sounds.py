@@ -38,3 +38,32 @@ t = seconds(0.05)
 save("click", band(rng.normal(size=len(t)), 1500, 6000) * np.exp(-t / 0.005) + 0.4 * np.sin(2 * np.pi * 1800 * t) * np.exp(-t / 0.006))
 t = seconds(1.2)
 save("ding", sum(a * np.sin(2 * np.pi * 1046.5 * k * t) * np.exp(-t / d) for k, a, d in [(1, 1, 0.38), (2.01, 0.45, 0.22), (3.02, 0.2, 0.12), (5.4, 0.1, 0.05)]))
+
+
+def save_loop(name, x):
+    """Stereo, at a low volume. The end must already run into the start."""
+    x = x / np.abs(x).max() * 0.6
+    with wave.open(str(OUT / f"{name}.wav"), "wb") as f:
+        f.setnchannels(2), f.setsampwidth(2), f.setframerate(RATE)
+        f.writeframes((x * 32767).astype("<i2").tobytes())
+
+
+# A tanpura: four strings plucked in turn, each a stack of overtones that bloom one after the other.
+beat, root = 1.0, 138.59
+length = round(16 * beat * RATE)
+loop = np.zeros((length, 2))
+for n in range(16):
+    f0 = [root * 1.5 / 1, root * 2, root * 2, root][n % 4]
+    t = seconds(7)
+    note = np.zeros(len(t))
+    for k in range(1, 26):
+        if f0 * k > 9000:
+            break
+        bloom = 0.02 + 0.035 * k
+        note += np.sin(2 * np.pi * f0 * k * (1 + 0.00004 * k * k) * t + rng.uniform(0, 6)) * (1 - np.exp(-t / bloom)) * np.exp(-t / (2.6 / (1 + 0.05 * k))) / k ** 0.85
+    note *= np.minimum(1, (7 - t) / 1.5)
+    at = (np.arange(len(t)) + round((n * beat + rng.uniform(-0.02, 0.02)) * RATE)) % length  # wraps round, so it loops
+    side = [0.42, 0.55, 0.6, 0.48][n % 4]
+    np.add.at(loop[:, 0], at, note * (1 - side))
+    np.add.at(loop[:, 1], at, note * side)
+save_loop("tanpura", loop)

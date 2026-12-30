@@ -41,7 +41,7 @@ def three_parts():
 
 def test_built_in_pack_is_valid():
     p = packs.Pack(packs.BUILT_IN / "basic")
-    assert p.problems() == [] and len(p.templates) == 3 and len(p.sounds) == 4
+    assert p.problems() == [] and len(p.templates) == 3 and len(p.sounds) == 5
 
 
 def test_install_from_zip_then_update(pack, tmp_path):

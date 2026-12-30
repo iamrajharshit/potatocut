@@ -96,6 +96,7 @@ When the user asks to change how captions look, use this command. It keeps every
 - **Sound:** `at` is seconds in the original video. Titles, transitions and pack captions already bring their own sounds, so add extra ones only for a point worth marking.
 - `sound_volume` changes all effects together, 0 to 2. The voice must stay easy to hear.
 - `caption_sounds`: `all`, `star` (only starred words) or `none`. Use `star` or `none` for videos longer than about a minute, because a sound on every word gets tiring.
+- **Music:** `"music": {"file": "D:/song.mp3", "volume": 0.35}`, or a pack's music such as `basic/tanpura`. It repeats, stays low under the voice and fades out. Use only music the user has the right to use.
 - You cannot hear the result. Ask the user to listen to the draft.
 
 ## Graphics
@@ -119,4 +120,4 @@ Add these to `graphics`. `start` and `end` are seconds in the original video, in
 
 ## What it cannot do yet
 
-Reordering clips, zooms, music, colour, background removal and the visual editor are planned, not built. Say so if asked.
+Reordering clips, zooms, colour, background removal and the visual editor are planned, not built. Say so if asked.
