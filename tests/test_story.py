@@ -380,3 +380,9 @@ def test_only_a_voice_program_left_behind_is_stopped(monkeypatch, tmp_path):
             assert killed == [left.pid]
     finally:
         left.terminate()
+
+
+def test_hard_names_have_a_spelling_that_sounds_right():
+    assert storyteller.Storyteller("hindi-vikram", 0.9, {})._spoken("एकलव्य ने कहा।") == "एकलव्व्य ने कहा।"
+    assert storyteller.Storyteller("hindi-vikram", 0.9, {"एकलव्य": "एक लव्य"})._spoken("एकलव्य ने कहा।") == "एक लव्य ने कहा।"
+    assert storyteller.Storyteller("english-vikram", 0.9, {})._spoken("Ekalavya spoke.") == "Ekalavya spoke."

@@ -79,6 +79,8 @@ FROM_MOOD = {"calm": "narrate", "tender": "warm", "sad": "sad", "tense": "tense"
 EXPRESSIVE = "expressive.expressive"
 # Seconds of pause at each sign.
 REST = {",": 0.17, ";": 0.25, ":": 0.25, "—": 0.25, "…": 0.44, "।": 0.33, ".": 0.33, "!": 0.35, "?": 0.38}
+# Hard words the voice reads better in another spelling, found by listening to both with the recognizer. "sayings" in a story go first.
+NAMES = {"hi": {"धृतराष्ट्र": "ध्रितराष्ट्र", "एकलव्य": "एकलव्व्य", "द्रोणाचार्य": "द्रोणा चार्य", "ब्रह्मास्त्र": "ब्रम्हास्त्र", "ज्ञान": "ग्यान", "ऋषि": "रिशि"}}
 TAKES = 4
 GOOD = 0.04  # share of letters the recognizer may hear differently
 
@@ -496,14 +498,14 @@ def level(sound: np.ndarray) -> np.ndarray:
 class Storyteller:
     def __init__(self, name: str, speed: float, sayings: dict, deeper: float = 0):
         self.file, self.lang = VOICES[name]
-        self.speed, self.sayings, self.deeper = speed, sayings, deeper
+        # The person's own sayings win. In English the voice reads these names well as they are.
+        self.speed, self.deeper, self.sayings = speed, deeper, {**NAMES.get(self.lang, {}), **sayings}
         self.ear = None
 
     def _spoken(self, text: str) -> str:
         from .voice import replace
 
-        # A saying between slashes is written in phonetic letters, such as /kɾɪʂɳ/.
-        return replace(text, {w: f"\ue000{x[1:-1]}\ue001" if len(x) > 2 and x[0] == x[-1] == "/" else x for w, x in self.sayings.items()})
+        return replace(text, self.sayings)
 
     def key(self, text: str, tone: str) -> str:
         return hashlib.sha1(repr((self.file, self.speed, self._spoken(text), tone, TONES[tone], self.deeper, 7)).encode()).hexdigest()[:16]
@@ -568,7 +570,7 @@ class Storyteller:
             times = self.place(written, words, heard, len(sound) / OWN)
             wrong = differ(written, " ".join(w["text"] for w in heard))
             odd = sum(0.03 for a, b, mark, _ in rests(sound, words, times) if not mark and b - a > 0.22 * OWN) if times else 0.1
-            rough = wrong + odd + (0.3 if len(sound) / OWN > 1.5 + len(written) * 0.16 else 0) + (0.2 if pitch(sound, OWN) > 1.75 * self.normal() else 0)
+            rough = wrong + odd + (0.3 if len(sound) / OWN > 1.5 + len(written) * 0.16 else 0) + (0.2 if pitch(sound, OWN) > 1.4 * self.normal() else 0)
             if best is None or rough < best[0]:
                 best = (rough, sound, times)
             if rough <= GOOD:

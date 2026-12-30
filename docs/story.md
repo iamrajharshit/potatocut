@@ -20,7 +20,7 @@ potatocut render projects/Govardhan --draft        make the video
   "source": {"text": "Srimad Bhagavata Purana", "where": "Canto 10, chapter 25", "retelling": ""},
   "voice": {"name": "hindi-storyteller", "speed": 0.9},
   "voices": {"my-pack/krishna": {"name": "hindi-storyteller-woman", "deeper": -2}},
-  "sayings": {"धृतराष्ट्र": "धृत राष्ट्र"},
+  "sayings": {"उज्जयिनी": "उज्जैनी"},
   "music": "basic/tanpura", "music_volume": 0.35,
   "style": "pop", "caption_style": {"font": "baloo", "words": 4},
   "scenes": [
@@ -37,7 +37,7 @@ potatocut render projects/Govardhan --draft        make the video
 | `source` | the text, the place in it, and how this telling differs |
 | `voice` | `{"name", "speed"}` for a computer voice, or `{"file": "me.m4a"}` for one recording of the whole script |
 | `voices` | a voice for each character: `name`, and `deeper` from -8 (small, a child) to 8 (huge, a demon) |
-| `sayings` | how to say a word the voice gets wrong |
+| `sayings` | how to say a word the voice gets wrong, spelled the way it sounds. The storytellers already know a few hard names, such as धृतराष्ट्र and एकलव्य |
 | `music` | a sound from a pack or your own file. It repeats, stays low under the voice, and fades out |
 | `shade` | `false` removes the soft dark edge behind captions |
 | `style`, `caption_style`, `caption_sounds`, `sound_volume`, `progress_bar` | as in `timeline.json` |
